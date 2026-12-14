@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import re
+from enum import Enum
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$")
+
+
+class Status(str, Enum):
+    todo = "todo"
+    doing = "doing"
+    blocked = "blocked"
+    followup = "followup"
+    done = "done"
+    closed = "closed"
+
+
+class Importance(str, Enum):
+    important = "important"
+    normal = "normal"
+
+
+class Urgency(str, Enum):
+    urgent = "urgent"
+    normal = "normal"
+
+
+class Monkey(str, Enum):
+    mine = "mine"
+    assist = "assist"
+    assist_blocked = "assist_blocked"
+
+
+class Source(str, Enum):
+    pool_planned = "pool_planned"
+    pool_unplanned = "pool_unplanned"
+    adhoc = "adhoc"
+
+
+class Disposition(str, Enum):
+    returned = "returned"
+    carried = "carried"
+
+
+def _validate_date(value: str) -> str:
+    if value and not DATE_RE.match(value):
+        raise ValueError(f"expected YYYY-MM-DD, got {value!r}")
+    return value
+
+
+def _validate_stamp(value: Optional[str]) -> Optional[str]:
+    if value and not STAMP_RE.match(value):
+        raise ValueError(f"expected YYYY-MM-DD[ HH:MM], got {value!r}")
+    return value
+
+
+class Project(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    short: str = ""
+    notes: str = ""
+    status: Status = Status.todo
+    createdAt: str = ""
+    plannedStart: str = ""
+    plannedEnd: str = ""
+    inbox: bool = False
+
+    @field_validator("createdAt", "plannedStart", "plannedEnd")
+    @classmethod
+    def check_date(cls, value: str) -> str:
+        return _validate_date(value)
+
+
+class Task(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    projectId: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    notes: str = ""
+    importance: Importance = Importance.normal
+    urgency: Urgency = Urgency.normal
+    priority: int = Field(default=3, ge=1, le=3)
+    status: Status = Status.todo
+    monkey: Monkey = Monkey.mine
+    createdAt: str = ""
+    plannedStart: str = ""
+    plannedEnd: str = ""
+    actualStart: Optional[str] = None
+    actualEnd: Optional[str] = None
+    totalMinutes: int = Field(default=0, ge=0)
+
+    @field_validator("createdAt", "plannedStart", "plannedEnd")
+    @classmethod
+    def check_date(cls, value: str) -> str:
+        return _validate_date(value)
+
+    @field_validator("actualStart", "actualEnd")
+    @classmethod
+    def check_stamp(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_stamp(value)
+
+
+class DayItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    taskId: str = Field(min_length=1)
+    source: Source
+    minutes: int = Field(default=0, ge=0)
+    addedAt: str = ""
+    removed: bool = False
+    removedAt: Optional[str] = None
+    disposition: Optional[Disposition] = None
+    carried: bool = False
+
+    @field_validator("addedAt")
+    @classmethod
+    def check_added(cls, value: str) -> str:
+        return _validate_stamp(value) or ""
+
+    @field_validator("removedAt")
+    @classmethod
+    def check_removed(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_stamp(value)
+
+
+class DayPlan(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    planningClosedAt: Optional[str] = None
+    items: List[DayItem] = Field(default_factory=list)
+
+    @field_validator("planningClosedAt")
+    @classmethod
+    def check_closed(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_stamp(value)
+
+
+class InboxItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    notes: str = ""
+    createdAt: str = ""
+
+    @field_validator("createdAt")
+    @classmethod
+    def check_created(cls, value: str) -> str:
+        return _validate_stamp(value) or ""
+
+
+class QuickDefaults(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    projectId: str = "inbox"
+    importance: Importance = Importance.normal
+    urgency: Urgency = Urgency.normal
+    priority: int = Field(default=3, ge=1, le=3)
+    monkey: Monkey = Monkey.mine
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    quick: QuickDefaults = Field(default_factory=QuickDefaults)
+
+
+class AppState(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    version: int = 3
+    settings: Settings = Field(default_factory=Settings)
+    inboxItems: List[InboxItem] = Field(default_factory=list)
+    projects: List[Project] = Field(default_factory=list)
+    tasks: List[Task] = Field(default_factory=list)
+    days: Dict[str, DayPlan] = Field(default_factory=dict)
+
+    @field_validator("days")
+    @classmethod
+    def check_days(cls, value: Dict[str, DayPlan]) -> Dict[str, DayPlan]:
+        for date in value:
+            if not DATE_RE.match(date):
+                raise ValueError(f"invalid day key {date!r}")
+        return value
+
+    @model_validator(mode="after")
+    def check_references(self) -> "AppState":
+        project_ids = [p.id for p in self.projects]
+        if len(project_ids) != len(set(project_ids)):
+            raise ValueError("duplicate project id")
+        task_ids = [t.id for t in self.tasks]
+        if len(task_ids) != len(set(task_ids)):
+            raise ValueError("duplicate task id")
+        if not any(p.inbox for p in self.projects):
+            raise ValueError("an inbox project is required")
+        project_set = set(project_ids)
+        for task in self.tasks:
+            if task.projectId not in project_set:
+                raise ValueError(f"task {task.id} references missing project {task.projectId}")
+        task_set = set(task_ids)
+        for date, plan in self.days.items():
+            for item in plan.items:
+                if item.taskId not in task_set:
+                    raise ValueError(f"day {date} references missing task {item.taskId}")
+        inbox_ids = [i.id for i in self.inboxItems]
+        if len(inbox_ids) != len(set(inbox_ids)):
+            raise ValueError("duplicate inbox item id")
+        return self
+
+
+class ResetRequest(BaseModel):
+    mode: str = Field(default="empty", pattern="^(empty|demo)$")

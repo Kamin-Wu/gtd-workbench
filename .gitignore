@@ -5,3 +5,15 @@ dist/
 build/
 .DS_Store?
 ._*
+
+# Python app
+app/.venv/
+app/.data/
+app/build/
+app/dist/
+app/**/*.spec
+__pycache__/
+*.pyc
+.pytest_cache/
+app/.pyinstaller/
+*.egg-info/

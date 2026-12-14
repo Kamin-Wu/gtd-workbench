@@ -1,0 +1,2909 @@
+/* ==========================================================================
+   GTD 工作台 · 交互原型 v0.2
+   纯前端原型：无构建、无依赖，数据保存在浏览器 localStorage。
+   模型：项目（Project）→ 任务（Task）；独立任务挂在空项目 inbox 下。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ *
+   * 基础工具
+   * ------------------------------------------------------------------ */
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function todayStr() { return fmtDate(new Date()); }
+  function addDaysStr(dateStr, n) {
+    var d = new Date(dateStr + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    return fmtDate(d);
+  }
+  function weekdayCN(dateStr) { return '日一二三四五六'[new Date(dateStr + 'T00:00:00').getDay()]; }
+  function fmtCN(dateStr) {
+    var d = new Date(dateStr + 'T00:00:00');
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 周' + weekdayCN(dateStr);
+  }
+  function fmtShort(dateStr) {
+    if (!dateStr) return '—';
+    var d = new Date(dateStr + 'T00:00:00');
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+  function nowStamp() {
+    var d = new Date();
+    return todayStr() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function minutesText(m) {
+    m = Number(m) || 0;
+    if (!m) return '';
+    var h = Math.floor(m / 60), mm = m % 60;
+    if (!h) return mm + 'm';
+    return h + 'h' + (mm ? mm + 'm' : '');
+  }
+  function firstLine(text) {
+    var lines = String(text || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/^(进展|下一步|检查项|卡点)\s*[：:]\s*/, '').replace(/^[·•\-\s]+/, '');
+      if (line) return line;
+    }
+    return '';
+  }
+  function uid(prefix) { return (prefix || 'id') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+
+  /* ------------------------------------------------------------------ *
+   * 图标
+   * ------------------------------------------------------------------ */
+  var ICONS = {
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 9.5h17"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
+    folder: '<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2.5h6A2.5 2.5 0 0 1 20.5 10v7.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10Z"/>',
+    inbox: '<path d="M4 13.5 6.5 5h11L20 13.5v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-5Z"/><path d="M4 13.5h4.5l1.5 2h4l1.5-2H20"/>',
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2.2"/><path d="M12 17h.01"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 3 3 5-6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    'chevron-left': '<path d="m15 5-7 7 7 7"/>',
+    'chevron-right': '<path d="m9 5 7 7-7 7"/>',
+    'calendar-plus': '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 9.5h17M12 12.5v5M9.5 15h5"/>',
+    bolt: '<path d="M13 2 4.5 13.5H11l-1 8.5L19.5 10H13V2Z"/>',
+    moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/>',
+    rotate: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4.5V10H9"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>',
+    'arrow-right': '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    filter: '<path d="M3.5 5h17l-6.5 8v5.5l-4 2V13L3.5 5Z"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+    clipboard: '<rect x="5" y="4.5" width="14" height="17" rx="2.5"/><path d="M9 4.5V3h6v1.5M9 10h6M9 14h6M9 18h4"/>',
+    edit: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14.5 6.5 3 3"/>',
+    'folder-plus': '<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2.5h6A2.5 2.5 0 0 1 20.5 10v7.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10Z"/><path d="M12 11.5v6M9 14.5h6"/>',
+    'corner-down-left': '<path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/>',
+    play: '<path d="M8 5.5v13l10-6.5L8 5.5Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/>',
+    alert: '<path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4M12 17h.01"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5"/>',
+    'user-check': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.5 3.3-5.5 6.5-5.5 1.2 0 2.3.25 3.2.7"/><path d="m15 18 2 2 4-4"/>',
+    'user-x': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.5 3.3-5.5 6.5-5.5"/><path d="m16 16 4 4M20 16l-4 4"/>'
+  };
+  function icon(name, cls) {
+    return '<svg class="ico ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ICONS[name] || '') + '</svg>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 常量
+   * ------------------------------------------------------------------ */
+  var STATUS = {
+    todo: { label: '未开始' },
+    doing: { label: '进行中' },
+    blocked: { label: '阻塞' },
+    followup: { label: '跟进' },
+    done: { label: '已完成' },
+    closed: { label: '关闭' }
+  };
+  var STATUS_ORDER = ['todo', 'doing', 'blocked', 'followup', 'done', 'closed'];
+  var ACTIVE = ['todo', 'doing', 'blocked', 'followup'];
+  var PRIORITY_LABEL = { 1: '高', 2: '中', 3: '低' };
+  var QUAD_INFO = {
+    q1: { label: '重要 · 紧急', short: '重要紧急', action: '马上做' },
+    q2: { label: '重要 · 不紧急', short: '重要不紧急', action: '计划做' },
+    q3: { label: '紧急 · 不重要', short: '紧急不重要', action: '尽快处理' },
+    q4: { label: '不重要 · 不紧急', short: '不重要不紧急', action: '减少 / 删除' }
+  };
+  var RESP_INFO = {
+    mine: { label: '我负责', short: '我负责', cls: 'mine', desc: '责任在我，持续推进' },
+    assist: { label: '协助他人', short: '协助', cls: 'assist', desc: '责任在他人，我只提供支持' },
+    assist_blocked: { label: '协助 · 卡点在我', short: '卡点在我', cls: 'stuck', desc: '责任在他人但卡点在我，提醒自己尽量避免' }
+  };
+  var SOURCE_INFO = {
+    pool_planned: { label: '工作池 · 计划内', short: '计划内', cls: 'planned' },
+    pool_unplanned: { label: '工作池 · 计划外', short: '计划外', cls: 'unplanned' },
+    adhoc: { label: '当天插入', short: '插入', cls: 'adhoc' }
+  };
+
+  function isActive(t) { return ACTIVE.indexOf(t.status) !== -1; }
+  function isDone(t) { return t.status === 'done' || t.status === 'closed'; }
+  function quadrantOf(t) {
+    if (t.importance === 'important') return t.urgency === 'urgent' ? 'q1' : 'q2';
+    return t.urgency === 'urgent' ? 'q3' : 'q4';
+  }
+  function setQuadrant(t, q) {
+    t.importance = (q === 'q1' || q === 'q2') ? 'important' : 'normal';
+    t.urgency = (q === 'q1' || q === 'q3') ? 'urgent' : 'normal';
+  }
+  function projectIsActive(p) { return ACTIVE.indexOf(p.status) !== -1; }
+
+  /* ------------------------------------------------------------------ *
+   * 数据存储（本地 FastAPI + SQLite）
+   * ------------------------------------------------------------------ */
+  function setSync(state) {
+    var el = document.getElementById('sync-status');
+    if (!el) return;
+    el.dataset.state = state;
+    el.textContent = state === 'saving' ? '保存中…' : state === 'error' ? '保存失败，重试中…' : '已保存';
+  }
+
+  function showLoadError(err) {
+    console.error(err);
+    document.body.innerHTML = '<div class="boot-error"><div class="boot-card">' +
+      '<h2>无法连接本地数据服务</h2>' +
+      '<p>请重新启动 GTD 工作台。如果问题持续，请查看数据目录下的 error.log。</p>' +
+      '<button onclick="location.reload()">重试</button></div></div>';
+  }
+
+  var Store = {
+    data: null,
+    _saving: false,
+    _dirty: false,
+    _failed: false,
+    _retry: null,
+    _warned: false,
+
+    load: async function () {
+      if (!window.GTD_API) throw new Error('GTD_API missing');
+      this.data = await window.GTD_API.getState();
+      this.ensureSettings();
+    },
+
+    ensureSettings: function () {
+      if (!Array.isArray(this.data.inboxItems)) this.data.inboxItems = [];
+      if (!this.data.settings) this.data.settings = {};
+      if (!this.data.settings.quick) {
+        this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine' };
+      }
+      if (!this.project(this.data.settings.quick.projectId)) this.data.settings.quick.projectId = 'inbox';
+    },
+
+    save: function () {
+      this._dirty = true;
+      this._flushSave();
+    },
+
+    _flushSave: function () {
+      var self = this;
+      if (self._saving || !window.GTD_API) return;
+      self._saving = true;
+      self._dirty = false;
+      var snapshot = self.data;
+      setSync('saving');
+      window.GTD_API.saveState(snapshot).then(function () {
+        self._failed = false;
+        self._warned = false;
+        setSync('saved');
+      }).catch(function (err) {
+        console.error('save failed', err);
+        self._failed = true;
+        self._dirty = true;
+        setSync('error');
+        if (!self._warned) {
+          self._warned = true;
+          toast('保存失败，正在重试…');
+        }
+        clearTimeout(self._retry);
+        self._retry = setTimeout(function () {
+          self._failed = false;
+          self._flushSave();
+        }, 1500);
+      }).finally(function () {
+        self._saving = false;
+        if (self._dirty && !self._failed) self._flushSave();
+      });
+    },
+
+    reset: async function (mode) {
+      this.data = await window.GTD_API.reset(mode || 'empty');
+      this.ensureSettings();
+    },
+    project: function (id) {
+      return this.data.projects.filter(function (p) { return p.id === id; })[0] || null;
+    },
+    task: function (id) {
+      return this.data.tasks.filter(function (t) { return t.id === id; })[0] || null;
+    },
+    tasksOfProject: function (projectId) {
+      return this.data.tasks.filter(function (t) { return t.projectId === projectId; });
+    },
+    day: function (date, create) {
+      var d = this.data.days[date];
+      if (!d && create) {
+        d = { items: [] };
+        this.data.days[date] = d;
+      }
+      return d || null;
+    },
+    tasksOfDay: function (date) {
+      var day = this.data.days[date];
+      if (!day) return [];
+      var self = this;
+      return day.items.map(function (item) {
+        var task = self.task(item.taskId);
+        return { item: item, task: task, project: task ? self.project(task.projectId) : null };
+      }).filter(function (x) { return !!x.task; });
+    },
+    projectStats: function (projectId) {
+      var tasks = this.tasksOfProject(projectId);
+      var done = 0, active = 0, minutes = 0, assist = 0, stuck = 0;
+      tasks.forEach(function (t) {
+        if (t.status === 'done') done += 1;
+        if (ACTIVE.indexOf(t.status) !== -1) active += 1;
+        minutes += Number(t.totalMinutes) || 0;
+        if (t.monkey !== 'mine') assist += 1;
+        if (t.monkey === 'assist_blocked') stuck += 1;
+      });
+      return {
+        total: tasks.length, done: done, active: active, minutes: minutes,
+        assist: assist, stuck: stuck,
+        pct: tasks.length ? Math.round(done / tasks.length * 100) : 0
+      };
+    }
+  };
+
+  /* ------------------------------------------------------------------ *
+   * 界面状态
+   * ------------------------------------------------------------------ */
+  var ui = {
+    date: todayStr(),
+    projectId: 'inbox',
+    selected: {},          // 项目任务批量选择
+    hideAssist: false,     // 四象限隐藏协助任务
+    hintClosed: false
+  };
+  function clearSelection() { ui.selected = {}; }
+  function selectedIds() { return Object.keys(ui.selected); }
+  function selectedCount() { return selectedIds().length; }
+
+  /* ------------------------------------------------------------------ *
+   * 快速录入默认属性
+   * ------------------------------------------------------------------ */
+  function quick() { return Store.data.settings.quick; }
+  function quickQuad() {
+    var q = quick();
+    return quadrantOf({ importance: q.importance, urgency: q.urgency });
+  }
+  function cycleQuick(field) {
+    var q = quick();
+    if (field === 'quad') {
+      var order = ['q1', 'q2', 'q3', 'q4'];
+      var next = order[(order.indexOf(quickQuad()) + 1) % order.length];
+      setQuadrant(q, next);
+    } else if (field === 'prio') {
+      q.priority = q.priority === 1 ? 2 : q.priority === 2 ? 3 : 1;
+    } else if (field === 'resp') {
+      q.monkey = q.monkey === 'mine' ? 'assist' : q.monkey === 'assist' ? 'assist_blocked' : 'mine';
+    }
+    Store.save();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 小组件
+   * ------------------------------------------------------------------ */
+  function quadTag(t) {
+    var q = quadrantOf(t);
+    return '<span class="quad q-' + q + '">' + QUAD_INFO[q].label + '</span>';
+  }
+  function prioTag(t) {
+    return '<span class="prio p-' + t.priority + '"><i></i>' + PRIORITY_LABEL[t.priority] + '</span>';
+  }
+  function respTag(monkey) {
+    var r = RESP_INFO[monkey] || RESP_INFO.mine;
+    return '<span class="resp-badge resp-' + r.cls + '" data-tip="' + esc(r.desc) + '">' + r.label + '</span>';
+  }
+  function statusChip(status) {
+    return '<span class="status-chip st-' + status + '">' + STATUS[status].label + '</span>';
+  }
+  function sourceBadge(source) {
+    var info = SOURCE_INFO[source] || SOURCE_INFO.pool_planned;
+    return '<span class="badge badge-src src-' + info.cls + '">' + info.label + '</span>';
+  }
+  function statusSelect(t) {
+    var opts = STATUS_ORDER.map(function (s) {
+      return '<option value="' + s + '"' + (s === t.status ? ' selected' : '') + '>' + STATUS[s].label + '</option>';
+    }).join('');
+    return '<select class="status-select st-' + t.status + '" data-action="set-status" data-id="' + t.id + '" aria-label="状态">' + opts + '</select>';
+  }
+  function quadSelect(t) {
+    var q = quadrantOf(t);
+    var opts = ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+      return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+    }).join('');
+    return '<select class="cell-select quad-select q-' + q + '" data-action="set-quad" data-id="' + t.id + '" aria-label="四象限">' + opts + '</select>';
+  }
+  function prioSelect(t) {
+    var opts = [1, 2, 3].map(function (p) {
+      return '<option value="' + p + '"' + (p === t.priority ? ' selected' : '') + '>' + PRIORITY_LABEL[p] + '</option>';
+    }).join('');
+    return '<select class="cell-select prio-select p-' + t.priority + '" data-action="set-prio" data-id="' + t.id + '" aria-label="优先级">' + opts + '</select>';
+  }
+  function respSelect(t) {
+    var opts = Object.keys(RESP_INFO).map(function (k) {
+      return '<option value="' + k + '"' + (k === t.monkey ? ' selected' : '') + '>' + RESP_INFO[k].label + '</option>';
+    }).join('');
+    return '<select class="cell-select resp-select resp-' + (RESP_INFO[t.monkey] || RESP_INFO.mine).cls + '" data-action="set-resp" data-id="' + t.id + '" aria-label="责任">' + opts + '</select>';
+  }
+  function projectLink(project) {
+    if (!project) return '';
+    return '<button type="button" class="proj-link" data-action="goto-project" data-id="' + project.id + '" data-tip="' + esc(project.title) + '">' +
+      (project.inbox ? icon('inbox') : icon('folder')) + '<span>' + esc(project.short) + '</span></button>';
+  }
+  function projectOptions(selectedId) {
+    var order = [];
+    var inbox = Store.project('inbox');
+    if (inbox) order.push(inbox);
+    Store.data.projects.filter(function (p) { return !p.inbox; }).forEach(function (p) { order.push(p); });
+    return order.map(function (p) {
+      return '<option value="' + p.id + '"' + (p.id === selectedId ? ' selected' : '') + '>' + esc(p.short || p.title) + '</option>';
+    }).join('');
+  }
+  function quickChip(field, label, cls) {
+    return '<button type="button" class="chip-btn ' + cls + '" data-action="cycle-quick" data-field="' + field + '" data-tip="点击切换，下一条新任务沿用">' + label + '</button>';
+  }
+  function quickBar(ctx) {
+    var q = quick();
+    var project = Store.project(q.projectId) || Store.project('inbox');
+    var projectControl = ctx.scope === 'project'
+      ? '<span class="qa-project" data-tip="' + esc(ctx.project.title) + '">' + icon('folder') + esc(ctx.project.short) + '</span>'
+      : '<select class="select-compact" data-quick-project aria-label="归属项目">' + projectOptions(q.projectId) + '</select>';
+    var inputId = ctx.scope === 'today' ? 'today-quick-input' : 'project-quick-input';
+    var placeholder = ctx.scope === 'today'
+      ? '快速添加当天事项，回车连续创建…'
+      : '快速添加行动项，回车连续创建…';
+    return '<div class="quick-add card">' +
+      '<div class="qa-head">' + icon('bolt') + '<b>快速录入</b>' +
+        '<span class="qa-hint">属性沿用上一条 · 回车创建 · 表格里可直接微调</span>' +
+      '</div>' +
+      '<div class="qa-row">' +
+        '<input class="qa-input" id="' + inputId + '" data-quick-scope="' + ctx.scope + '"' +
+          (ctx.scope === 'project' ? ' data-quick-projectid="' + ctx.project.id + '"' : '') +
+          ' placeholder="' + esc(placeholder) + '" autocomplete="off">' +
+        projectControl +
+        quickChip('quad', QUAD_INFO[quickQuad()].label, 'q-' + quickQuad()) +
+        quickChip('prio', '优先级 ' + PRIORITY_LABEL[q.priority], 'p-' + q.priority) +
+        quickChip('resp', '责任 ' + RESP_INFO[q.monkey].short, 'resp-' + RESP_INFO[q.monkey].cls) +
+        '<button type="button" class="btn btn-sm btn-ghost" data-action="paste-import">' + icon('clipboard') + ' 批量粘贴</button>' +
+      '</div>' +
+    '</div>';
+  }
+  function dayChip(date, label) {
+    var entries = Store.tasksOfDay(date).filter(function (e) { return !e.item.removed; });
+    var total = entries.length;
+    var done = entries.filter(function (e) { return e.task.status === 'done'; }).length;
+    return '<button type="button" class="day-chip' + (ui.date === date ? ' active' : '') + '" data-action="go-date" data-date="' + date + '">' +
+      '<span>' + label + '</span><b>' + (total ? done + '/' + total : '—') + '</b></button>';
+  }
+  function dayChips() {
+    var t = todayStr();
+    return '<div class="day-strip">' + dayChip(t, '今天') + dayChip(addDaysStr(t, -1), '昨天') + dayChip(addDaysStr(t, -2), '前天') +
+      '<button type="button" class="day-chip ghost" data-action="open-history">更多日期…</button></div>';
+  }
+  function empty(text, iconName) {
+    return '<div class="empty">' + icon(iconName || 'layers') + '<p>' + esc(text) + '</p></div>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层 / toast 基础设施
+   * ------------------------------------------------------------------ */
+  var modalRoot = document.getElementById('modal-root');
+  var drawerRoot = document.getElementById('drawer-root');
+  var toastRoot = document.getElementById('toast-root');
+
+  function openModal(html, opts) {
+    opts = opts || {};
+    closeModal();
+    modalRoot.innerHTML = '<div class="modal-overlay" id="modal-overlay"><div class="modal' +
+      (opts.size === 'lg' ? ' modal-lg' : '') + '">' + html + '</div></div>';
+    var overlay = $('#modal-overlay');
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) closeModal();
+    });
+    if (opts.onMount) opts.onMount(modalRoot);
+  }
+  function closeModal() { modalRoot.innerHTML = ''; }
+  function closeDrawer() { drawerRoot.innerHTML = ''; ui.drawerTask = null; ui.drawerProject = null; }
+  function closePopover() { $$('[data-popover]').forEach(function (el) { el.remove(); }); }
+
+  function toast(msg) {
+    var el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = icon('check') + '<span>' + esc(msg) + '</span>';
+    toastRoot.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('out');
+      setTimeout(function () { el.remove(); }, 200);
+    }, 2200);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 渲染入口
+   * ------------------------------------------------------------------ */
+  function currentRoute() {
+    var h = location.hash.replace(/^#\/?/, '');
+    if (h === 'pool') return 'projects';
+    return ['today', 'inbox', 'projects', 'matrix', 'review', 'about'].indexOf(h) !== -1 ? h : 'today';
+  }
+
+  function updateSidebar() {
+    var route = currentRoute();
+    $$('.nav-item').forEach(function (a) {
+      a.classList.toggle('active', a.dataset.nav === route);
+    });
+    var tcount = Store.tasksOfDay(ui.date).filter(function (e) { return !e.item.removed; }).length;
+    var pcount = Store.data.projects.filter(function (p) { return !p.inbox && projectIsActive(p); }).length;
+    var icount = (Store.data.inboxItems || []).length;
+    var c0 = $('#count-inbox'), c1 = $('#count-today'), c2 = $('#count-pool');
+    if (c0) c0.textContent = icount ? String(icount) : '';
+    if (c1) c1.textContent = tcount ? String(tcount) : '';
+    if (c2) c2.textContent = pcount ? String(pcount) : '';
+    var fabCount = $('#fab-count');
+    if (fabCount) {
+      fabCount.textContent = icount ? String(icount) : '';
+      fabCount.style.display = icount ? 'inline-flex' : 'none';
+    }
+    var inboxHint = $('#side-inbox-hint');
+    if (inboxHint) inboxHint.textContent = icount ? '收集箱 ' + icount + ' 条待澄清' : '收集箱已清空';
+  }
+
+  function render(opts) {
+    opts = opts || {};
+    hideTip();
+    var route = currentRoute();
+    var view = $('#view');
+    if (route === 'inbox') view.innerHTML = viewInbox();
+    else if (route === 'projects') view.innerHTML = viewProjects();
+    else if (route === 'matrix') view.innerHTML = viewMatrix();
+    else if (route === 'review') view.innerHTML = viewReview();
+    else if (route === 'about') view.innerHTML = viewAbout();
+    else view.innerHTML = viewToday();
+    updateSidebar();
+    if (opts.focus) {
+      var el = $(opts.focus);
+      if (el && el.focus) {
+        el.focus();
+        try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* 非文本输入 */ }
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：今日工作台
+   * ------------------------------------------------------------------ */
+  function viewToday() {
+    var date = ui.date;
+    var isToday = date === todayStr();
+    var allEntries = Store.tasksOfDay(date);
+    var entries = allEntries.filter(function (e) { return !e.item.removed; });
+    var removedEntries = allEntries.filter(function (e) { return !!e.item.removed; });
+    var total = entries.length;
+    var done = entries.filter(function (e) { return e.task.status === 'done'; }).length;
+    var doing = entries.filter(function (e) { return e.task.status === 'doing'; }).length;
+    var blocked = entries.filter(function (e) { return e.task.status === 'blocked'; }).length;
+    var followup = entries.filter(function (e) { return e.task.status === 'followup'; }).length;
+    var assist = entries.filter(function (e) { return e.task.monkey !== 'mine'; }).length;
+    var minutes = entries.reduce(function (s, e) { return s + (Number(e.item.minutes) || 0); }, 0);
+    var adhoc = entries.filter(function (e) { return e.item.source === 'adhoc'; }).length;
+    var planned = entries.filter(function (e) { return e.item.source === 'pool_planned'; }).length;
+    var unplanned = entries.filter(function (e) { return e.item.source === 'pool_unplanned'; }).length;
+    var rate = total ? Math.round(done / total * 100) : 0;
+    var sorted = entries.slice().sort(function (a, b) {
+      var order = { blocked: 0, doing: 1, todo: 2, followup: 3, done: 4, closed: 5 };
+      var d = order[a.task.status] - order[b.task.status];
+      if (d) return d;
+      return a.task.priority - b.task.priority;
+    });
+
+    var hint = (!ui.hintClosed && isToday) ? (
+      '<div class="hint">' + icon('info') +
+      '<div><b>小提示：</b>按 <b>N</b> 收集到「工作收集箱」；也可以从项目直接拖任务到左侧「今日工作台」。表格里的图标按钮悬停可看功能。</div>' +
+      '<button type="button" class="btn btn-icon btn-ghost hint-close" data-action="dismiss-hint" data-tip="知道了">' + icon('x') + '</button></div>'
+    ) : '';
+
+    var rows = sorted.map(todayRow).join('');
+    var body = rows || '<tr><td colspan="8">' + empty('这一天还没有安排事项，去项目里挑几项，或在上面快速录入', 'calendar') + '</td></tr>';
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>' + (isToday ? '今日工作台' : fmtCN(date)) + '</h1>' +
+          '<p>' + fmtCN(date) + ' · 计划 ' + total + ' 项' + (isToday ? ' · 从项目挑选 + 当天插入' : ' · 当日计划与记录') + '</p>' +
+        '</div>' +
+        '<div class="page-actions">' +
+          '<div class="date-nav">' +
+            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="-1" data-tip="前一天">' + icon('chevron-left') + '</button>' +
+            '<button type="button" class="btn btn-sm" data-action="go-today"' + (isToday ? ' disabled' : '') + '>回到今天</button>' +
+            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="1" data-tip="后一天">' + icon('chevron-right') + '</button>' +
+          '</div>' +
+          '<button type="button" class="btn" data-action="end-day">' + icon('moon') + ' 日终复盘</button>' +
+          '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
+          '<button type="button" class="btn btn-primary" data-action="pick-pool">' + icon('calendar-plus') + ' 从项目添加</button>' +
+        '</div>' +
+      '</div>' +
+      dayChips() +
+      planBar() +
+      '<div class="stats">' +
+        '<div class="stat"><div class="stat-label">' + icon('list') + (isToday ? '今日计划' : '当日计划') + '</div>' +
+          '<div class="stat-value">' + total + '<small>项</small></div>' +
+          '<div class="stat-sub">计划内 ' + planned + ' · 计划外 ' + unplanned + ' · 插入 ' + adhoc + '</div></div>' +
+        '<div class="stat stat-accent-green"><div class="stat-label">' + icon('check-circle') + '已完成</div>' +
+          '<div class="stat-value">' + done + '<small>项</small></div>' +
+          '<div class="progress-track"><div class="progress-fill" style="width:' + rate + '%"></div></div>' +
+          '<div class="stat-sub">完成率 ' + rate + '%</div></div>' +
+        '<div class="stat stat-accent-red"><div class="stat-label">' + icon('clock') + '进行中 / 阻塞</div>' +
+          '<div class="stat-value">' + doing + ' / ' + blocked + '<small>项</small></div>' +
+          '<div class="stat-sub">跟进 ' + followup + ' · 协助 ' + assist + '</div></div>' +
+        '<div class="stat stat-accent-blue"><div class="stat-label">' + icon('chart') + (isToday ? '今日耗时' : '当日耗时') + '</div>' +
+          '<div class="stat-value">' + (minutesText(minutes) || '0') + '</div>' +
+          '<div class="stat-sub">按任务记录，自动累计</div></div>' +
+      '</div>' +
+      hint +
+      quickBar({ scope: 'today' }) +
+      '<div class="card table-card" style="margin-top:14px" data-drop="today">' +
+        '<div class="table-scroll"><table class="grid">' +
+          '<thead><tr>' +
+            '<th>工作项</th><th style="width:106px">项目</th><th style="width:108px">责任</th>' +
+            '<th style="width:116px">四象限</th><th style="width:76px">优先级</th><th style="width:112px">状态</th>' +
+            '<th style="width:92px">当日耗时</th><th style="width:108px"></th>' +
+          '</tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+        '</table></div>' +
+        (total ? '<div class="table-foot"><span>共 ' + total + ' 项 · 已完成 ' + done + ' 项 · 协助 ' + assist + ' 项</span><span>当日耗时 ' + (minutesText(minutes) || '0 分钟') + '</span></div>' : '') +
+      '</div>' +
+      returnedNote(removedEntries);
+  }
+
+  function planBar() {
+    if (ui.date !== todayStr()) return '';
+    var day = Store.day(ui.date, false) || { items: [] };
+    var closed = !!day.planningClosedAt;
+    return '<div class="plan-bar ' + (closed ? 'closed' : 'open') + '">' +
+      '<span class="pb-ico">' + icon(closed ? 'play' : 'sun') + '</span>' +
+      '<div class="pb-body"><b>' + (closed ? '今日执行中' : '晨间计划中') + '</b><span>' +
+        (closed ? '从项目加入今天的任务会记为「工作池 · 计划外」' : '现在从项目加入今天的任务记为「工作池 · 计划内」；安排完点右侧开始工作') +
+      '</span></div>' +
+      '<button type="button" class="btn btn-sm" data-action="toggle-planning">' + (closed ? '恢复计划模式' : '完成计划，开始工作') + '</button>' +
+    '</div>';
+  }
+
+  function returnedNote(list) {
+    if (!list.length) return '';
+    return '<div class="returned-note">' + icon('corner-down-left') +
+      '<b>已离开当日计划 ' + list.length + ' 项</b>' +
+      list.map(function (e) {
+        return '<span class="rn-item">' + esc(e.task.title) +
+          '<em>' + (e.item.disposition === 'carried' ? '已顺延' : '已回归工作池') + '</em></span>';
+      }).join('') +
+    '</div>';
+  }
+
+  function todayRow(entry) {
+    var t = entry.task;
+    var done = isDone(t);
+    var actions;
+    if (done) {
+      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>';
+    } else {
+      actions = '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="return-to-pool" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="未完成，回归工作池">' + icon('corner-down-left') + '</button>';
+    }
+    return '<tr class="' + (done ? 'row-done' : '') + '">' +
+      '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
+        '<div class="task-title">' + esc(t.title) + '</div>' +
+        '<div class="task-meta">' + sourceBadge(entry.item.source) +
+          (entry.item.carried ? '<span class="badge badge-soft">顺延</span>' : '') +
+          (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
+        '</div></div></td>' +
+      '<td>' + projectLink(entry.project) + '</td>' +
+      '<td>' + respSelect(t) + '</td>' +
+      '<td>' + quadSelect(t) + '</td>' +
+      '<td>' + prioSelect(t) + '</td>' +
+      '<td>' + statusSelect(t) + '</td>' +
+      '<td>' + timeBtn(t, entry.item) + '</td>' +
+      '<td class="cell-actions">' + actions + '</td>' +
+    '</tr>';
+  }
+
+  function timeBtn(task, item) {
+    var txt = minutesText(item.minutes);
+    return '<button type="button" class="time-btn' + (item.minutes ? '' : ' is-zero') + '" data-action="log-time" ' +
+      'data-id="' + task.id + '" data-date="' + ui.date + '" data-tip="记录耗时">' +
+      icon('clock') + '<span>' + (txt || '记录') + '</span></button>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：项目 / 工作池
+   * ------------------------------------------------------------------ */
+  function viewProjects() {
+    var projects = Store.data.projects.slice();
+    var q = (ui.projectQuery || '').trim().toLowerCase();
+    if (q) {
+      projects = projects.filter(function (p) {
+        if ((p.title + ' ' + p.short + ' ' + p.notes).toLowerCase().indexOf(q) !== -1) return true;
+        return Store.tasksOfProject(p.id).some(function (t) {
+          return (t.title + ' ' + t.notes).toLowerCase().indexOf(q) !== -1;
+        });
+      });
+    }
+    projects.sort(function (a, b) {
+      if (a.inbox) return -1;
+      if (b.inbox) return 1;
+      return 0;
+    });
+
+    var project = Store.project(ui.projectId) || Store.project('inbox');
+    var listHtml = projects.map(projectItem).join('') || '<div class="pi-empty">没有匹配的项目</div>';
+
+    var stats = Store.projectStats(project.id);
+    var tasks = Store.tasksOfProject(project.id).slice().sort(function (a, b) {
+      var aa = isDone(a) ? 1 : 0, bb = isDone(b) ? 1 : 0;
+      if (aa !== bb) return aa - bb;
+      return a.priority - b.priority;
+    });
+    var allSelected = tasks.length > 0 && tasks.every(function (t) { return ui.selected[t.id]; });
+    var rows = tasks.map(projectTaskRow).join('');
+    var body = rows || '<tr><td colspan="8"><div class="empty">' + icon('folder') +
+      '<p>这个项目还没有行动项，可以直接新建，或在下面快速录入</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="new-project-task" data-project="' + project.id + '">新建行动项</button></div></td></tr>';
+
+    var statusControl = project.inbox ? '<span class="badge badge-soft">空项目</span>' :
+      '<select class="select-compact project-status" data-action="set-project-status" data-id="' + project.id + '">' +
+        STATUS_ORDER.map(function (s) {
+          return '<option value="' + s + '"' + (s === project.status ? ' selected' : '') + '>' + STATUS[s].label + '</option>';
+        }).join('') + '</select>';
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>项目 · 工作池</h1>' +
+          '<p>工作池是项目清单；每个项目拆成行动项（任务）。简单任务放进「独立任务」空项目，管理方式完全一致。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn" data-action="paste-import">' + icon('clipboard') + ' 批量粘贴</button>' +
+          '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
+          '<button type="button" class="btn btn-primary" data-action="new-project">' + icon('folder-plus') + ' 新建项目</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="workspace">' +
+        '<aside class="card project-list">' +
+          '<div class="pl-head"><div class="search">' + icon('search') +
+            '<input id="project-search" type="search" placeholder="搜索项目 / 任务…" value="' + esc(ui.projectQuery || '') + '"></div></div>' +
+          '<div class="pl-items">' + listHtml + '</div>' +
+        '</aside>' +
+        '<section class="card project-panel">' +
+          '<div class="pp-head">' +
+            '<div class="pp-title"><div class="pp-eyebrow">' + (project.inbox ? '空项目' : '项目') + ' · ' + esc(project.createdAt) + ' 创建</div>' +
+              '<h2>' + esc(project.title) + '</h2>' +
+              '<div class="pp-meta">' +
+                (project.plannedStart ? '<span>计划 ' + fmtShort(project.plannedStart) + ' 开始</span>' : '') +
+                (project.plannedEnd ? '<span>截止 ' + fmtShort(project.plannedEnd) + '</span>' : '') +
+                '<span>任务 ' + stats.total + ' · 已完成 ' + stats.done + ' · 累计耗时 ' + (minutesText(stats.minutes) || '0') + '</span>' +
+                (stats.assist ? '<span class="pp-assist">协助 ' + stats.assist + ' 项</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="pp-actions">' + statusControl +
+              '<button type="button" class="btn btn-sm btn-primary" data-action="new-project-task" data-project="' + project.id + '" data-tip="在本项目下新建行动项">' + icon('plus') + ' 行动项</button>' +
+              '<button type="button" class="btn btn-sm" data-action="open-project" data-id="' + project.id + '" data-tip="编辑项目进展与日期">' + icon('edit') + ' 编辑</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="project-notes" data-action="open-project" data-id="' + project.id + '" data-tip="编辑项目进展">' +
+            (project.notes ? esc(project.notes) : '<span class="muted">暂无进展记录，点击补充</span>') +
+          '</div>' +
+          '<div class="pp-toolbar">' +
+            '<button type="button" class="btn btn-sm" data-action="pick-pool" data-project="' + project.id + '">' + icon('calendar-plus') + ' 从本项目加入今日</button>' +
+            '<span class="muted">勾选可批量设置 / 加入今日；拖拽任务到左侧「今日工作台」可加入今天，拖到其他项目可移动</span>' +
+            '<span class="spacer"></span>' +
+            '<span class="muted">共 ' + tasks.length + ' 条行动项</span>' +
+          '</div>' +
+          bulkBar() +
+          quickBar({ scope: 'project', project: project }) +
+          '<div class="table-scroll" style="margin-top:10px"><table class="grid">' +
+            '<thead><tr>' +
+              '<th style="width:38px"><input type="checkbox" id="select-all-tasks"' + (allSelected ? ' checked' : '') + ' aria-label="全选" data-tip="全选 / 取消全选"></th>' +
+              '<th>行动项</th><th style="width:96px">责任</th><th style="width:108px">四象限</th>' +
+              '<th style="width:70px">优先级</th><th style="width:102px">状态</th><th style="width:68px"></th>' +
+            '</tr></thead>' +
+            '<tbody>' + body + '</tbody>' +
+          '</table></div>' +
+        '</section>' +
+      '</div>';
+  }
+
+  function projectItem(p) {
+    var st = Store.projectStats(p.id);
+    return '<button type="button" class="project-item' + (p.id === ui.projectId ? ' active' : '') + (p.inbox ? ' inbox' : '') + '"' +
+      ' draggable="true" data-drag-project="' + p.id + '" data-drop="project" data-project-id="' + p.id + '" data-action="select-project" data-id="' + p.id + '">' +
+      '<div class="pi-top"><span class="pi-title">' + esc(p.short || p.title) + '</span>' +
+        (p.inbox ? '<span class="badge badge-soft">空项目</span>' : '<span class="pi-dot st-' + p.status + '" data-tip="项目状态：' + STATUS[p.status].label + '"></span>') +
+      '</div>' +
+      '<div class="pi-sub">' + esc(p.title) + '</div>' +
+      '<div class="pi-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>' + (minutesText(st.minutes) || '0') + '</span>' +
+        (st.assist ? '<span class="pi-assist">协助 ' + st.assist + '</span>' : '') + '</div>' +
+      '<div class="pi-progress"><div style="width:' + st.pct + '%"></div></div>' +
+    '</button>';
+  }
+
+  function projectTaskRow(t) {
+    var done = isDone(t);
+    var selected = !!ui.selected[t.id];
+    var actions;
+    if (done) {
+      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>';
+    } else {
+      actions = '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日计划">' + icon('calendar-plus') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>';
+    }
+    return '<tr class="' + (done ? 'row-done' : '') + (selected ? ' is-selected' : '') + '">' +
+      '<td class="cell-check"><input type="checkbox" class="row-check" data-check-id="' + t.id + '"' + (selected ? ' checked' : '') + ' aria-label="选择任务"></td>' +
+      '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
+        '<div class="task-title">' + esc(t.title) + '</div>' +
+        '<div class="task-meta">' +
+          (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
+          (t.totalMinutes ? '<span>累计 ' + minutesText(t.totalMinutes) + '</span>' : '') +
+          (t.plannedEnd ? '<span class="badge badge-soft">截止 ' + fmtShort(t.plannedEnd) + '</span>' : '') +
+          (inToday(t.id) ? '<span class="badge badge-pool">今日</span>' : '') +
+        '</div></div></td>' +
+      '<td>' + respSelect(t) + '</td>' +
+      '<td>' + quadSelect(t) + '</td>' +
+      '<td>' + prioSelect(t) + '</td>' +
+      '<td>' + statusSelect(t) + '</td>' +
+      '<td class="cell-actions">' + actions + '</td>' +
+    '</tr>';
+  }
+
+  function bulkBar() {
+    var n = selectedCount();
+    if (!n) return '';
+    return '<div class="bulk-bar">' +
+      '已选 <b>' + n + '</b> 项' +
+      '<button type="button" class="btn btn-sm btn-primary" data-action="bulk-add-day">' + icon('calendar-plus') + ' 加入今日</button>' +
+      '<select class="select-compact" data-bulk="quad" aria-label="批量设置四象限"><option value="">设置四象限…</option>' +
+        ['q1', 'q2', 'q3', 'q4'].map(function (q) { return '<option value="' + q + '">' + QUAD_INFO[q].label + '</option>'; }).join('') +
+      '</select>' +
+      '<select class="select-compact" data-bulk="prio" aria-label="批量设置优先级"><option value="">设置优先级…</option>' +
+        '<option value="1">高</option><option value="2">中</option><option value="3">低</option></select>' +
+      '<select class="select-compact" data-bulk="status" aria-label="批量设置状态"><option value="">设置状态…</option>' +
+        STATUS_ORDER.map(function (s) { return '<option value="' + s + '">' + STATUS[s].label + '</option>'; }).join('') +
+      '</select>' +
+      '<button type="button" class="btn btn-sm btn-ghost" data-action="clear-selection">清除选择</button>' +
+    '</div>';
+  }
+
+  function inToday(taskId) {
+    return Store.tasksOfDay(todayStr()).some(function (e) { return e.task.id === taskId; });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：工作收集箱
+   * ------------------------------------------------------------------ */
+  function viewInbox() {
+    var items = (Store.data.inboxItems || []).slice().sort(function (a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+    var rows = items.map(inboxRow).join('');
+    var body = rows || '<tr><td colspan="3"><div class="empty">' + icon('inbox') +
+      '<p>收集箱空了。新的输入可以按 <b>N</b> 或右下角「收集」随时丢进来</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="new-inbox">收集一条</button></div></td></tr>';
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>工作收集箱</h1>' +
+          '<p>所有临时输入先放这里，不必马上决定归属；固定时间统一澄清成任务或项目。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn btn-primary" data-action="new-inbox">' + icon('plus') + ' 收集一条</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card inbox-guide">' +
+        '<div class="ig-head">' + icon('filter') + '<b>澄清原则（GTD）</b>' +
+          '<span class="muted">收集箱不是待办清单。每天固定一个时间澄清，避免它变成第二个工作池。</span></div>' +
+        '<div class="ig-steps">' +
+          '<div><b>1</b><span>这是什么？</span></div>' +
+          '<div><b>2</b><span>需要行动吗？</span></div>' +
+          '<div><b>3</b><span>2 分钟能做完？直接做</span></div>' +
+          '<div><b>4</b><span>否则转为任务 / 项目</span></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card table-card">' +
+        '<div class="table-scroll"><table class="grid">' +
+          '<thead><tr><th>收集内容</th><th style="width:132px">收集时间</th><th style="width:150px"></th></tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+        '</table></div>' +
+        (items.length ? '<div class="table-foot"><span>共 ' + items.length + ' 条待澄清</span><span>建议每天固定一个时间集中澄清</span></div>' : '') +
+      '</div>';
+  }
+
+  function inboxRow(item) {
+    return '<tr>' +
+      '<td class="cell-task"><div class="task-main" style="cursor:default">' +
+        '<div class="task-title">' + esc(item.title) + '</div>' +
+        '<div class="task-meta">' + (item.notes ? '<span class="task-note">' + esc(firstLine(item.notes)) + '</span>' : '<span class="muted">无备注</span>') + '</div>' +
+      '</div></td>' +
+      '<td class="cell-date">' + esc(item.createdAt) + '</td>' +
+      '<td class="cell-actions">' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-clarify" data-id="' + item.id + '" data-tip="澄清为任务">' + icon('arrow-right') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-project" data-id="' + item.id + '" data-tip="转为项目">' + icon('folder-plus') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-edit" data-id="' + item.id + '" data-tip="编辑">' + icon('edit') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-delete" data-id="' + item.id + '" data-tip="删除收集项">' + icon('x') + '</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：四象限
+   * ------------------------------------------------------------------ */
+  function viewMatrix() {
+    var todayIds = Store.tasksOfDay(todayStr()).map(function (e) { return e.task.id; });
+    var tasks = Store.data.tasks.filter(isActive);
+    if (ui.hideAssist) tasks = tasks.filter(function (t) { return t.monkey === 'mine'; });
+    var groups = { q1: [], q2: [], q3: [], q4: [] };
+    tasks.forEach(function (t) { groups[quadrantOf(t)].push(t); });
+    Object.keys(groups).forEach(function (q) {
+      groups[q].sort(function (a, b) { return a.priority - b.priority; });
+    });
+    var leftCol = matrixCard('q1', groups.q1, todayIds) + matrixCard('q3', groups.q3, todayIds);
+    var rightCol = matrixCard('q2', groups.q2, todayIds) + matrixCard('q4', groups.q4, todayIds);
+    var assistCount = Store.data.tasks.filter(function (t) { return isActive(t) && t.monkey !== 'mine'; }).length;
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>四象限</h1>' +
+          '<p>用「重要 / 紧急」把在办任务分到四个象限。责任不在我的任务有 ' + assistCount + ' 项，可切换只看自己负责的。</p></div>' +
+        '<div class="page-actions">' +
+          '<label class="switch-line"><input type="checkbox" id="hide-assist"' + (ui.hideAssist ? ' checked' : '') + '> 只看我负责</label>' +
+          '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="matrix"><div class="matrix-col">' + leftCol + '</div><div class="matrix-col">' + rightCol + '</div></div>';
+  }
+
+  function matrixCard(q, list, todayIds) {
+    var info = QUAD_INFO[q];
+    var shown = list.slice(0, 6);
+    var more = list.length - shown.length;
+    return '<section class="quad-card ' + q + '">' +
+      '<div class="quad-head"><h3>' + info.label + '</h3><span class="quad-count">' + list.length + '</span></div>' +
+      '<p class="quad-sub">' + info.action + ' · 按优先级排序</p>' +
+      '<div class="m-list">' +
+        (shown.length ? shown.map(function (t) {
+          var project = Store.project(t.projectId);
+          return '<div class="m-row" data-action="open-task" data-id="' + t.id + '">' +
+            '<div class="m-body"><div class="m-title">' + esc(t.title) + '</div>' +
+              '<div class="m-meta">' + projectLink(project) + respTag(t.monkey) +
+                '<span>优先级 · ' + PRIORITY_LABEL[t.priority] + '</span>' +
+                (todayIds.indexOf(t.id) !== -1 ? '<span class="badge badge-pool">今日</span>' : '') +
+              '</div></div>' +
+          '</div>';
+        }).join('') : '<div class="m-empty">暂无在办条目</div>') +
+        (more > 0 ? '<button type="button" class="m-more" data-action="open-quadrant" data-quad="' + q + '">查看其余 ' + more + ' 项 →</button>' : '') +
+      '</div>' +
+    '</section>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：复盘
+   * ------------------------------------------------------------------ */
+  function viewReview() {
+    var today = todayStr();
+    var days7 = [];
+    for (var i = 6; i >= 0; i--) days7.push(addDaysStr(today, -i));
+    var tasks = Store.data.tasks;
+    var completedByDay = days7.map(function (d) {
+      return tasks.filter(function (t) {
+        return t.status === 'done' && String(t.actualEnd || '').slice(0, 10) === d;
+      }).length;
+    });
+    var minutesByDay = days7.map(function (d) {
+      return Store.tasksOfDay(d).reduce(function (s, e) { return s + (Number(e.item.minutes) || 0); }, 0);
+    });
+    var totalDone = completedByDay.reduce(function (a, b) { return a + b; }, 0);
+    var totalMin = minutesByDay.reduce(function (a, b) { return a + b; }, 0);
+    var maxDone = Math.max.apply(null, completedByDay.concat([1]));
+    var entries = Store.tasksOfDay(today).filter(function (e) { return !e.item.removed; });
+    var unfinished = entries.filter(function (e) { return !isDone(e.task); });
+    var blocked = tasks.filter(function (t) { return t.status === 'blocked'; });
+    var followup = tasks.filter(function (t) { return t.status === 'followup'; });
+    var activeTasks = tasks.filter(isActive);
+    var assistTasks = activeTasks.filter(function (t) { return t.monkey !== 'mine'; })
+      .sort(function (a, b) { return (a.monkey === 'assist_blocked' ? 0 : 1) - (b.monkey === 'assist_blocked' ? 0 : 1); });
+    var quadCounts = { q1: 0, q2: 0, q3: 0, q4: 0 };
+    activeTasks.forEach(function (t) { quadCounts[quadrantOf(t)] += 1; });
+    var totalActive = activeTasks.length || 1;
+
+    var srcCounts = { planned: 0, unplanned: 0, adhoc: 0, returned: 0, carried: 0 };
+    days7.forEach(function (d) {
+      Store.tasksOfDay(d).forEach(function (e) {
+        if (e.item.removed) {
+          srcCounts.returned += 1;
+          if (e.item.disposition === 'carried') srcCounts.carried += 1;
+        }
+        if (e.item.carried) return;
+        if (e.item.source === 'pool_planned') srcCounts.planned += 1;
+        else if (e.item.source === 'pool_unplanned') srcCounts.unplanned += 1;
+        else if (e.item.source === 'adhoc') srcCounts.adhoc += 1;
+      });
+    });
+    var totalSrc = srcCounts.planned + srcCounts.unplanned + srcCounts.adhoc;
+    var unplannedPct = totalSrc ? Math.round((srcCounts.unplanned + srcCounts.adhoc) / totalSrc * 100) : 0;
+
+    var statusBars = STATUS_ORDER.map(function (s) {
+      var n = tasks.filter(function (t) { return t.status === s; }).length;
+      var pct = Math.round(n / tasks.length * 100);
+      return '<div class="dist-row"><span class="dist-name">' + STATUS[s].label + '</span>' +
+        '<div class="dist-track"><div class="dist-fill ' + s + '" style="width:' + Math.max(pct, n ? 3 : 0) + '%"></div></div>' +
+        '<span class="dist-num">' + n + '</span></div>';
+    }).join('');
+
+    var quadBars = ['q1', 'q2', 'q3', 'q4'].map(function (q) {
+      var n = quadCounts[q];
+      var pct = Math.round(n / totalActive * 100);
+      return '<div class="dist-row"><span class="dist-name">' + QUAD_INFO[q].short + '</span>' +
+        '<div class="dist-track"><div class="dist-fill ' + (q === 'q1' ? 'blocked' : q === 'q2' ? 'doing' : q === 'q3' ? 'followup' : 'todo') + '" style="width:' + Math.max(pct, n ? 3 : 0) + '%"></div></div>' +
+        '<span class="dist-num">' + n + '</span></div>';
+    }).join('');
+
+    var projectTop = Store.data.projects.map(function (p) {
+      return { project: p, stats: Store.projectStats(p.id) };
+    }).filter(function (x) { return x.stats.minutes > 0; })
+      .sort(function (a, b) { return b.stats.minutes - a.stats.minutes; }).slice(0, 6);
+    var maxProjectMin = projectTop.length ? projectTop[0].stats.minutes : 1;
+
+    var chart = days7.map(function (d, idx) {
+      var h = Math.round(completedByDay[idx] / maxDone * 100);
+      return '<div class="bar-col" title="' + fmtCN(d) + '：完成 ' + completedByDay[idx] + ' 项，投入 ' + (minutesText(minutesByDay[idx]) || '0') + '">' +
+        '<span class="bar-value">' + (completedByDay[idx] || '') + '</span>' +
+        '<div class="bar' + (d === today ? ' today' : '') + '" style="height:' + Math.max(h, 2) + '%"></div>' +
+        '<span class="bar-label">' + (d === today ? '今天' : fmtShort(d)) + '</span>' +
+      '</div>';
+    }).join('');
+
+    function taskList(list, emptyText, showResp) {
+      if (!list.length) return '<div class="m-empty">' + emptyText + '</div>';
+      return '<div class="list-plain">' + list.map(function (t) {
+        var project = Store.project(t.projectId);
+        return '<div class="list-row" data-action="open-task" data-id="' + t.id + '">' +
+          '<span class="l-title">' + esc(t.title) + '</span>' +
+          (showResp ? respTag(t.monkey) : '') +
+          '<span class="l-side">' + esc(project ? project.short : '') + ' · ' + statusChip(t.status) + '</span></div>';
+      }).join('') + '</div>';
+    }
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>复盘</h1><p>近 7 天完成与投入、项目耗时、阻塞与协助任务，一起看清节奏和责任边界。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn" data-action="end-day">' + icon('moon') + ' 日终复盘</button>' +
+          '<button type="button" class="btn btn-primary" data-action="pick-pool">' + icon('calendar-plus') + ' 安排今日</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="review-hero">' +
+        '<div class="card panel"><div class="panel-head"><h3>近 7 天</h3><span>' + fmtShort(days7[0]) + ' — ' + fmtShort(today) + '</span></div>' +
+          '<div class="hero-big"><b>' + totalDone + '</b><span>项任务完成</span></div>' +
+          '<div class="kv" style="margin-top:12px"><span class="k">投入耗时</span><span class="v">' + (minutesText(totalMin) || '0 分钟') + '</span></div>' +
+          '<div class="kv"><span class="k">日均完成</span><span class="v">' + (totalDone / 7).toFixed(1) + ' 项</span></div>' +
+          '<div class="kv"><span class="k">日均投入</span><span class="v">' + (minutesText(Math.round(totalMin / 7)) || '0') + '</span></div>' +
+        '</div>' +
+        '<div class="card panel"><div class="panel-head"><h3>今日收尾</h3><span>' + fmtCN(today) + '</span></div>' +
+          '<div class="hero-big"><b>' + unfinished.length + '</b><span>项待收尾 / 共 ' + entries.length + ' 项</span></div>' +
+          '<div class="kv" style="margin-top:12px"><span class="k">阻塞</span><span class="v">' + blocked.length + ' 项</span></div>' +
+          '<div class="kv"><span class="k">跟进 / 协助</span><span class="v">' + followup.length + ' / ' + assistTasks.length + ' 项</span></div>' +
+          '<div class="kv"><span class="k">收集箱</span><span class="v">' + (Store.data.inboxItems || []).length + ' 项待澄清</span></div>' +
+          '<button type="button" class="btn btn-sm" data-action="end-day" style="margin-top:6px">' + icon('moon') + ' 处理未完成项</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="review-grid">' +
+        '<div class="card panel"><div class="panel-head"><h3>近 7 天完成情况</h3><span>柱高 = 当日完成任务数</span></div>' +
+          '<div class="chart">' + chart + '</div></div>' +
+        '<div class="card panel"><div class="panel-head"><h3>任务状态分布</h3><span>共 ' + tasks.length + ' 项</span></div>' + statusBars + '</div>' +
+      '</div>' +
+
+      '<div class="card panel" style="margin-top:14px">' +
+        '<div class="panel-head"><h3>近 7 天计划质量</h3><span>看计划外与临时插入的占比，复盘计划是否被打断</span></div>' +
+        '<div class="source-stats">' +
+          '<div class="src-stat"><i class="src-dot planned"></i><b>' + srcCounts.planned + '</b><span>工作池 · 计划内</span></div>' +
+          '<div class="src-stat"><i class="src-dot unplanned"></i><b>' + srcCounts.unplanned + '</b><span>工作池 · 计划外</span></div>' +
+          '<div class="src-stat"><i class="src-dot adhoc"></i><b>' + srcCounts.adhoc + '</b><span>当天插入</span></div>' +
+          '<div class="src-stat highlight"><em>计划外 + 插入占比</em><strong>' + unplannedPct + '%</strong></div>' +
+        '</div>' +
+        '<p class="panel-note">近 7 天有 ' + srcCounts.returned + ' 项未完成离开当日计划（其中 ' + srcCounts.carried + ' 项顺延到次日）。如果计划外占比偏高，可以考虑减少当天承诺，或把临时插入集中到固定时段处理。</p>' +
+      '</div>' +
+
+      '<div class="review-grid" style="margin-top:14px">' +
+        '<div class="card panel"><div class="panel-head"><h3>项目耗时 Top</h3><span>项目 = 其任务耗时之和</span></div>' +
+          (projectTop.length ? projectTop.map(function (x) {
+            var pct = Math.round(x.stats.minutes / maxProjectMin * 100);
+            return '<div class="proj-time-row" data-action="goto-project" data-id="' + x.project.id + '">' +
+              '<span class="pt-name">' + esc(x.project.short || x.project.title) + '</span>' +
+              '<div class="pt-track"><div style="width:' + Math.max(pct, 4) + '%"></div></div>' +
+              '<span class="pt-num">' + minutesText(x.stats.minutes) + '</span></div>';
+          }).join('') : '<div class="m-empty">还没有记录耗时</div>') +
+        '</div>' +
+        '<div class="card panel"><div class="panel-head"><h3>在办任务四象限</h3><span>' + activeTasks.length + ' 项在办</span></div>' + quadBars + '</div>' +
+      '</div>' +
+
+      '<div class="review-grid cols-3" style="margin-top:14px">' +
+        '<div class="card panel"><div class="panel-head"><h3>阻塞事项</h3><span>' + blocked.length + '</span></div>' +
+          taskList(blocked, '没有阻塞事项', false) + '</div>' +
+        '<div class="card panel"><div class="panel-head"><h3>跟进事项</h3><span>' + followup.length + '</span></div>' +
+          taskList(followup, '没有跟进事项', false) + '</div>' +
+        '<div class="card panel"><div class="panel-head"><h3>协助任务 · 提醒</h3><span>' + assistTasks.length + '</span></div>' +
+          (assistTasks.length ? '<p class="panel-note">责任不在我，注意别把别人的猴子背到自己身上；「卡点在我」的要尽快脱手。</p>' + taskList(assistTasks, '', true) : '<div class="m-empty">没有协助任务</div>') +
+        '</div>' +
+      '</div>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：帮助与说明
+   * ------------------------------------------------------------------ */
+  function viewAbout() {
+    var sources = [
+      ['工作池 · 计划内', 'planned', '晨间计划阶段，从项目挑进今日的任务', '当天的原始计划'],
+      ['工作池 · 计划外', 'unplanned', '开始工作后，才从项目补进今日的任务', '计划被打断、临时加优先级'],
+      ['当天插入', 'adhoc', '工作中新建、且需要今天处理的任务', '外部打断 / 临时事项']
+    ];
+    return '<div class="about">' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>帮助与说明</h1>' +
+          '<p>本地优先的 GTD 工作台 · 数据保存在本机 SQLite，修改自动保存。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn" data-action="reset-demo">' + icon('clipboard') + ' 数据管理</button>' +
+          '<button type="button" class="btn btn-primary" data-action="go-today">回到今日</button>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card"><h2 style="margin-top:0">快速开始</h2><ol class="guide-list">' +
+        '<li><b>收集：</b>按 <code>N</code>、点侧边栏「收集一条」或右下角悬浮按钮，把临时想到的事丢进工作收集箱，不用马上决定归属。</li>' +
+        '<li><b>澄清：</b>固定时间处理收集箱——2 分钟能做完就直接做；否则「澄清为任务」（选项目、四象限、优先级、责任）或「转为项目」。</li>' +
+        '<li><b>拆解：</b>在项目页点「+ 行动项」或使用快速录入栏，把项目拆成下一步行动；简单任务放「独立任务」空项目。</li>' +
+        '<li><b>计划：</b>早上从项目里挑今天要做的加入今日；点「完成计划，开始工作」进入执行模式。</li>' +
+        '<li><b>执行：</b>改状态、记耗时、临时插入；做不完点「未完成，回归工作池」或日终复盘结转。</li>' +
+        '<li><b>复盘：</b>看近 7 天完成、来源构成、项目耗时、阻塞 / 跟进 / 协助任务。</li>' +
+      '</ol></div>' +
+
+      '<div class="two-col">' +
+        '<div class="card light"><h3>来源三态</h3>' +
+          '<table class="table-simple"><thead><tr><th>来源</th><th>产生时机</th></tr></thead><tbody>' +
+            sources.map(function (row) {
+              return '<tr><td><span class="badge badge-src src-' + row[1] + '">' + row[0] + '</span></td><td>' + row[2] + '</td></tr>';
+            }).join('') +
+          '</tbody></table>' +
+          '<p class="muted" style="font-size:11.5px">判定依据是当天的计划模式：晨间计划中 → 计划内；开始工作后 → 计划外。当天插入不受模式影响。</p>' +
+        '</div>' +
+        '<div class="card light"><h3>责任三态</h3>' +
+          '<table class="table-simple"><thead><tr><th>责任</th><th>含义</th></tr></thead><tbody>' +
+            '<tr><td><span class="resp-badge resp-mine">我负责</span></td><td>责任在我，持续推进</td></tr>' +
+            '<tr><td><span class="resp-badge resp-assist">协助他人</span></td><td>责任在他人，我只提供支持</td></tr>' +
+            '<tr><td><span class="resp-badge resp-stuck">协助 · 卡点在我</span></td><td>责任在他人但卡点在我，尽快脱手</td></tr>' +
+          '</tbody></table>' +
+          '<p class="muted" style="font-size:11.5px">复盘页有「协助任务 · 提醒」，避免把别人的猴子背在身上。</p>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="two-col">' +
+        '<div class="card light"><h3>快捷键</h3>' +
+          '<p><code>N</code> 收集到工作收集箱</p>' +
+          '<p><code>Esc</code> 关闭弹层 / 抽屉</p>' +
+          '<p><code>/</code> 在项目页聚焦搜索</p>' +
+          '<p>快速录入框内 <code>Enter</code> 连续创建</p>' +
+        '</div>' +
+        '<div class="card light"><h3>拖拽</h3>' +
+          '<p>把任务拖到左侧「今日工作台」= 加入今天。</p>' +
+          '<p>把任务拖到另一个项目 = 移动归属。</p>' +
+          '<p>拖拽项目列表项 = 调整项目顺序（独立任务固定在顶部）。</p>' +
+          '<p>所有图标按钮都有中文悬停提示。</p>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="card light"><h3>数据与备份</h3>' +
+        '<p>数据保存在本机 SQLite：<code>~/Library/Application Support/GTD Workbench/gtd.sqlite</code>，修改自动保存。</p>' +
+        '<p>左下角「数据管理」可导出 JSON 备份、导入备份、清空数据或载入演示数据。建议定期导出备份。</p>' +
+        '<p>首版不做 Excel / CSV 导入；可以从「数据管理」载入演示数据体验完整流程。</p>' +
+      '</div>' +
+
+      '<div class="card light"><h3>关于</h3>' +
+        '<p>GTD 工作台 本地版 v0.1 · FastAPI + SQLite + pywebview。</p>' +
+        '<p>交互设计基线保留在仓库 <code>demo/</code>，正式应用在 <code>app/</code>；Windows 便携版和 Android 在 macOS 验收之后再做。</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 数据操作
+   * ------------------------------------------------------------------ */
+  function setStatus(task, status) {
+    var prev = task.status;
+    task.status = status;
+    if ((status === 'doing' || status === 'done' || status === 'closed') && !task.actualStart) {
+      task.actualStart = nowStamp();
+    }
+    if ((status === 'done' || status === 'closed') && !task.actualEnd) {
+      task.actualEnd = nowStamp();
+    }
+    if (ACTIVE.indexOf(status) !== -1 && (prev === 'done' || prev === 'closed')) {
+      task.actualEnd = null;
+    }
+  }
+
+  function dayItem(taskId, date) {
+    var day = Store.day(date, false);
+    if (!day) return null;
+    return day.items.filter(function (i) { return i.taskId === taskId && !i.removed; })[0] || null;
+  }
+
+  function addTaskToDay(taskId, date, source) {
+    var task = Store.task(taskId);
+    if (!task || task.status === 'closed') return false;
+    if (dayItem(taskId, date)) return false;
+    var day = Store.day(date, true);
+    var src = source;
+    if (src !== 'adhoc' && src !== 'pool_planned' && src !== 'pool_unplanned') {
+      src = day.planningClosedAt ? 'pool_unplanned' : 'pool_planned';
+    }
+    day.items.push({
+      taskId: taskId, source: src, minutes: 0, addedAt: nowStamp()
+    });
+    return true;
+  }
+
+  // 未完成，回归工作池：保留当日记录（复盘可追溯），但不再出现在当日计划
+  function returnToPool(taskId, date, disposition) {
+    var item = dayItem(taskId, date);
+    if (!item) return false;
+    item.removed = true;
+    item.removedAt = nowStamp();
+    item.disposition = disposition || 'returned';
+    return true;
+  }
+
+  function logMinutes(taskId, date, mins) {
+    mins = Math.max(1, Math.round(Number(mins) || 0));
+    var task = Store.task(taskId);
+    var item = dayItem(taskId, date);
+    if (!task || !item) return false;
+    item.minutes += mins;
+    task.totalMinutes = (Number(task.totalMinutes) || 0) + mins;
+    if (!task.actualStart) {
+      task.actualStart = nowStamp();
+      if (task.status === 'todo') task.status = 'doing';
+    }
+    return true;
+  }
+
+  function newTaskRecord(opts) {
+    var q = quick();
+    return {
+      id: uid('t'),
+      projectId: opts.projectId || q.projectId,
+      title: opts.title,
+      notes: opts.notes || '',
+      importance: opts.importance || q.importance,
+      urgency: opts.urgency || q.urgency,
+      priority: Number(opts.priority) || q.priority || 3,
+      status: opts.status || 'todo',
+      monkey: opts.monkey || q.monkey || 'mine',
+      createdAt: opts.createdAt || todayStr(),
+      plannedStart: opts.plannedStart || '',
+      plannedEnd: opts.plannedEnd || '',
+      actualStart: opts.actualStart || null,
+      actualEnd: opts.actualEnd || null,
+      totalMinutes: Number(opts.totalMinutes) || 0
+    };
+  }
+
+  function createQuickTask(opts) {
+    if (!Store.project(opts.projectId)) opts.projectId = 'inbox';
+    var task = newTaskRecord(opts);
+    Store.data.tasks.unshift(task);
+    if (opts.addToday) addTaskToDay(task.id, todayStr(), 'adhoc');
+    Store.save();
+    return task;
+  }
+
+  function togglePlanning() {
+    var day = Store.day(ui.date, true);
+    if (day.planningClosedAt) {
+      delete day.planningClosedAt;
+      toast('已恢复计划模式，新加入的任务记为「计划内」');
+    } else {
+      day.planningClosedAt = nowStamp();
+      toast('已开始工作，之后从项目加入今天的任务记为「计划外」');
+    }
+    Store.save();
+    render();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 抽屉：任务
+   * ------------------------------------------------------------------ */
+  function openTaskDrawer(id) {
+    var t = Store.task(id);
+    if (!t) return;
+    ui.drawerTask = id;
+    var project = Store.project(t.projectId) || Store.project('inbox');
+    var activeInDay = !!dayItem(t.id, ui.date);
+    var fallback = dayItem(t.id, todayStr());
+    var logDate = activeInDay ? ui.date : (fallback ? todayStr() : null);
+    var history = Object.keys(Store.data.days).filter(function (d) {
+      return Store.data.days[d].items.some(function (i) { return i.taskId === id; });
+    }).sort().slice(-8);
+    var q = quadrantOf(t);
+    var resp = RESP_INFO[t.monkey] || RESP_INFO.mine;
+
+    var quickLog = logDate
+      ? '<div class="quick-log">' +
+          '<span class="quick-log-label">记录 ' + fmtShort(logDate) + ' 耗时</span>' +
+          '<button type="button" class="btn btn-sm" data-action="drawer-log" data-mins="15" data-date="' + logDate + '">+15m</button>' +
+          '<button type="button" class="btn btn-sm" data-action="drawer-log" data-mins="30" data-date="' + logDate + '">+30m</button>' +
+          '<button type="button" class="btn btn-sm" data-action="drawer-log" data-mins="60" data-date="' + logDate + '">+1h</button>' +
+        '</div>'
+      : '<p class="hintline">把任务加入某天计划后即可记录耗时。</p>';
+
+    var html =
+      '<div class="drawer-overlay" data-action="close-drawer"></div>' +
+      '<aside class="drawer" role="dialog" aria-modal="true" aria-label="任务详情">' +
+        '<form id="task-form" autocomplete="off">' +
+          '<div class="drawer-head">' +
+            '<div class="dh-body"><div class="dh-eyebrow">行动项 · ' + esc(project.title) + '</div>' +
+              '<h2>' + esc(t.title) + '</h2></div>' +
+            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="drawer-body">' +
+            '<div class="field"><label class="lbl" for="dt-title">工作项</label>' +
+              '<input class="input" id="dt-title" name="title" value="' + esc(t.title) + '" required></div>' +
+            '<div class="field"><label class="lbl" for="dt-project">所属项目</label>' +
+              '<select class="select" id="dt-project" name="projectId">' + projectOptions(t.projectId) + '</select></div>' +
+            '<div class="field"><label class="lbl" for="dt-notes">进展 & 下一步</label>' +
+              '<textarea class="textarea" id="dt-notes" name="notes" style="min-height:110px">' + esc(t.notes) + '</textarea></div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label class="lbl" for="dt-quad">四象限</label>' +
+                '<select class="select" id="dt-quad" name="quad">' +
+                  ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                    return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+                  }).join('') +
+                '</select></div>' +
+              '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+                [1, 2, 3].map(function (p) {
+                  return '<label><input type="radio" name="priority" value="' + p + '"' + (p === t.priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+                }).join('') +
+              '</div></div>' +
+            '</div>' +
+            '<div class="field"><label class="lbl">责任（monkey）</label><div class="seg seg-wide">' +
+              Object.keys(RESP_INFO).map(function (k) {
+                return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === t.monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+              }).join('') +
+            '</div><p class="hintline" id="resp-desc">' + resp.desc + '</p></div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label class="lbl" for="dt-status">状态</label>' +
+                '<select class="select" id="dt-status" name="status">' +
+                  STATUS_ORDER.map(function (s) { return '<option value="' + s + '"' + (s === t.status ? ' selected' : '') + '>' + STATUS[s].label + '</option>'; }).join('') +
+                '</select></div>' +
+              '<div class="field"><label class="lbl">计划完成日期</label>' +
+                '<input class="input" type="date" name="plannedEnd" value="' + (t.plannedEnd || '') + '"></div>' +
+            '</div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label class="lbl">计划开始日期</label>' +
+                '<input class="input" type="date" name="plannedStart" value="' + (t.plannedStart || '') + '"></div>' +
+              '<div class="field"><label class="lbl">创建日期</label>' +
+                '<input class="input" type="date" value="' + t.createdAt + '" disabled></div>' +
+            '</div>' +
+            '<div class="drawer-meta">' +
+              '<div class="kv"><span class="k">累计耗时</span><span class="v">' + (minutesText(t.totalMinutes) || '0 分钟') + '</span></div>' +
+              '<div class="kv"><span class="k">实际开始</span><span class="v">' + (t.actualStart || '—') + '</span></div>' +
+              '<div class="kv"><span class="k">实际完成</span><span class="v">' + (t.actualEnd || '—') + '</span></div>' +
+              '<div class="kv"><span class="k">出现日期</span><span class="v">' + (history.length ? history.map(fmtShort).join('、') : '—') + '</span></div>' +
+            '</div>' +
+            quickLog +
+          '</div>' +
+          '<div class="drawer-foot">' +
+            (isDone(t)
+              ? '<button type="button" class="btn btn-ghost" data-action="drawer-reopen">重新打开</button>'
+              : '<button type="button" class="btn btn-ghost btn-danger" data-action="drawer-close-task">关闭任务</button>') +
+            '<button type="button" class="btn btn-ghost" data-action="drawer-convert">转为项目</button>' +
+            '<span class="spacer"></span>' +
+            (activeInDay
+              ? '<button type="button" class="btn" data-action="drawer-return">未完成，回归工作池</button>'
+              : '<button type="button" class="btn" data-action="drawer-add-day">加入 ' + fmtShort(ui.date) + '</button>') +
+            (!isDone(t) ? '<button type="button" class="btn" data-action="drawer-complete">' + icon('check') + ' 完成</button>' : '') +
+            '<button type="submit" class="btn btn-primary">保存</button>' +
+          '</div>' +
+        '</form>' +
+      '</aside>';
+
+    drawerRoot.innerHTML = html;
+    var form = $('#task-form');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        saveTaskForm(form);
+      });
+      form.addEventListener('change', function (e) {
+        if (e.target.name === 'monkey') {
+          var desc = $('#resp-desc');
+          var checked = form.querySelector('input[name="monkey"]:checked');
+          if (desc && checked) desc.textContent = RESP_INFO[checked.value].desc;
+        }
+      });
+    }
+  }
+
+  function refreshDrawer() { if (ui.drawerTask) openTaskDrawer(ui.drawerTask); }
+
+  function saveTaskForm(form) {
+    var t = Store.task(ui.drawerTask);
+    if (!t) return;
+    var fd = new FormData(form);
+    var title = String(fd.get('title') || '').trim();
+    if (!title) { toast('工作项不能为空'); return; }
+    var projectId = fd.get('projectId') || 'inbox';
+    if (!Store.project(projectId)) projectId = 'inbox';
+    t.title = title;
+    t.projectId = projectId;
+    t.notes = String(fd.get('notes') || '').trim();
+    setQuadrant(t, fd.get('quad') || 'q2');
+    t.priority = Number(fd.get('priority')) || 3;
+    t.monkey = fd.get('monkey') || 'mine';
+    t.plannedStart = fd.get('plannedStart') || '';
+    t.plannedEnd = fd.get('plannedEnd') || '';
+    var status = fd.get('status');
+    if (status !== t.status) setStatus(t, status);
+    Store.save();
+    closeDrawer();
+    toast('已保存');
+    render();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 抽屉：项目
+   * ------------------------------------------------------------------ */
+  function openProjectDrawer(id) {
+    var p = Store.project(id);
+    if (!p) return;
+    ui.drawerProject = id;
+    var st = Store.projectStats(p.id);
+    var html =
+      '<div class="drawer-overlay" data-action="close-drawer"></div>' +
+      '<aside class="drawer" role="dialog" aria-modal="true" aria-label="项目详情">' +
+        '<form id="project-form" autocomplete="off">' +
+          '<div class="drawer-head">' +
+            '<div class="dh-body"><div class="dh-eyebrow">' + (p.inbox ? '空项目' : '项目') + ' · 创建于 ' + p.createdAt + '</div>' +
+              '<h2>' + esc(p.title) + '</h2></div>' +
+            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="drawer-body">' +
+            '<div class="field"><label class="lbl" for="dp-title">项目名称</label>' +
+              '<input class="input" id="dp-title" name="title" value="' + esc(p.title) + '" required></div>' +
+            '<div class="field"><label class="lbl" for="dp-notes">项目进展 & 下一步</label>' +
+              '<textarea class="textarea" id="dp-notes" name="notes" style="min-height:130px">' + esc(p.notes) + '</textarea></div>' +
+            (p.inbox ? '' :
+              '<div class="field"><label class="lbl" for="dp-status">项目状态</label>' +
+                '<select class="select" id="dp-status" name="status">' +
+                  STATUS_ORDER.map(function (s) { return '<option value="' + s + '"' + (s === p.status ? ' selected' : '') + '>' + STATUS[s].label + '</option>'; }).join('') +
+                '</select></div>') +
+            '<div class="field-row">' +
+              '<div class="field"><label class="lbl">计划开始日期</label>' +
+                '<input class="input" type="date" name="plannedStart" value="' + (p.plannedStart || '') + '"></div>' +
+              '<div class="field"><label class="lbl">截止日期</label>' +
+                '<input class="input" type="date" name="plannedEnd" value="' + (p.plannedEnd || '') + '"></div>' +
+            '</div>' +
+            '<div class="drawer-meta">' +
+              '<div class="kv"><span class="k">任务</span><span class="v">' + st.total + ' 项 · 已完成 ' + st.done + ' 项</span></div>' +
+              '<div class="kv"><span class="k">项目耗时</span><span class="v">' + (minutesText(st.minutes) || '0 分钟') + '（任务耗时之和）</span></div>' +
+              '<div class="kv"><span class="k">协助</span><span class="v">' + st.assist + ' 项' + (st.stuck ? ' · 卡点在我 ' + st.stuck + ' 项' : '') + '</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="drawer-foot"><span class="spacer"></span>' +
+            '<button type="button" class="btn btn-ghost" data-action="close-drawer">取消</button>' +
+            '<button type="submit" class="btn btn-primary">保存</button>' +
+          '</div>' +
+        '</form>' +
+      '</aside>';
+    drawerRoot.innerHTML = html;
+    var form = $('#project-form');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var fd = new FormData(form);
+        var title = String(fd.get('title') || '').trim();
+        if (!title) { toast('项目名称不能为空'); return; }
+        p.title = title;
+        p.notes = String(fd.get('notes') || '').trim();
+        if (!p.inbox) p.status = fd.get('status') || p.status;
+        p.plannedStart = fd.get('plannedStart') || '';
+        p.plannedEnd = fd.get('plannedEnd') || '';
+        Store.save();
+        closeDrawer();
+        toast('项目已保存');
+        render();
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 确认弹窗
+   * ------------------------------------------------------------------ */
+  var pendingConfirm = null;
+  function confirmDialog(title, desc, confirmLabel, onConfirm) {
+    pendingConfirm = onConfirm;
+    openModal(
+      '<div class="modal-head"><div style="flex:1"><h2>' + esc(title) + '</h2><p>' + esc(desc) + '</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body"><p class="muted" style="margin:0;font-size:12.5px">' + esc(desc) + '</p></div>' +
+      '<div class="modal-foot"><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="button" class="btn btn-primary" data-action="confirm-pending">' + esc(confirmLabel) + '</button>' +
+      '</div>'
+    );
+  }
+
+  function convertTaskToProject() {
+    var t = Store.task(ui.drawerTask);
+    if (!t) return;
+    confirmDialog('把这条任务转为项目？',
+      '会新建一个同名项目，当前任务作为它的第一条行动项，之后可以继续拆分子任务。',
+      '转为项目', function () {
+        var p = {
+          id: uid('p'), short: (t.title || '新项目').slice(0, 12), title: t.title,
+          notes: t.notes || '', status: 'doing', createdAt: todayStr(),
+          plannedStart: t.plannedStart || '', plannedEnd: t.plannedEnd || ''
+        };
+        Store.data.projects.push(p);
+        t.projectId = p.id;
+        Store.save();
+        closeDrawer();
+        ui.projectId = p.id;
+        clearSelection();
+        if (currentRoute() !== 'projects') location.hash = '#/projects';
+        else render();
+        toast('已转为项目，可以继续拆分行动项');
+      });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层：快速收集
+   * ------------------------------------------------------------------ */
+  function openQuickCapture(defaultDest) {
+    var route = currentRoute();
+    var dest = defaultDest || (route === 'today' ? 'today' : route === 'projects' ? 'pool' : 'inbox');
+    var defaultProject = route === 'projects' ? ui.projectId : (quick().projectId || 'inbox');
+    if (!Store.project(defaultProject)) defaultProject = 'inbox';
+    var created = 0;
+
+    var html = '<form id="quick-capture-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>快速收集</h2>' +
+        '<p>先丢进来，稍后澄清；也可以直接加入今日或工作池。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="qc-title">内容</label>' +
+          '<input class="input" id="qc-title" name="title" placeholder="例如：回复财务关于 Q4 云资源分摊的邮件" required></div>' +
+        '<div class="field"><label class="lbl">放到哪里</label><div class="seg seg-wide qc-dest">' +
+          '<label><input type="radio" name="dest" value="inbox"' + (dest === 'inbox' ? ' checked' : '') + '><span>收集箱</span></label>' +
+          '<label><input type="radio" name="dest" value="today"' + (dest === 'today' ? ' checked' : '') + '><span>加入今日</span></label>' +
+          '<label><input type="radio" name="dest" value="pool"' + (dest === 'pool' ? ' checked' : '') + '><span>工作池</span></label>' +
+        '</div><p class="hintline" id="qc-dest-hint"></p></div>' +
+        '<div class="field" id="qc-project-wrap"><label class="lbl" for="qc-project">归属项目</label>' +
+          '<select class="select" id="qc-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
+        '<div class="field"><label class="lbl">默认属性 <span class="hintline">仅对任务生效，点击切换</span></label>' +
+          '<div class="qc-chips">' +
+            '<button type="button" class="chip-btn q-' + quickQuad() + '" data-capture-chip="quad" data-tip="切换四象限，下一条沿用">' + QUAD_INFO[quickQuad()].label + '</button>' +
+            '<button type="button" class="chip-btn p-' + quick().priority + '" data-capture-chip="prio" data-tip="切换优先级">优先级 ' + PRIORITY_LABEL[quick().priority] + '</button>' +
+            '<button type="button" class="chip-btn resp-' + RESP_INFO[quick().monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[quick().monkey].short + '</button>' +
+          '</div></div>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充备注</button>' +
+        '<div class="field" id="qc-notes-wrap" style="display:none;margin-top:10px">' +
+          '<textarea class="textarea" name="notes" placeholder="补充上下文，澄清时参考" style="min-height:90px"></textarea></div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted" id="qc-count">回车创建，Esc 完成</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">完成</button>' +
+        '<button type="submit" class="btn btn-primary" id="qc-submit">收集（回车）</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#quick-capture-form', root);
+        var title = $('#qc-title', root);
+        var projectSelect = $('#qc-project', root);
+        var countEl = $('#qc-count', root);
+        var notesWrap = $('#qc-notes-wrap', root);
+
+        function currentDest() {
+          return (form.querySelector('input[name="dest"]:checked') || {}).value || 'inbox';
+        }
+        function syncDest() {
+          var d = currentDest();
+          $('#qc-project-wrap', root).style.display = d === 'inbox' ? 'none' : 'block';
+          $('#qc-dest-hint', root).textContent = d === 'inbox'
+            ? '先暂存，稍后在工作收集箱里统一澄清'
+            : d === 'today'
+              ? '直接创建任务并加入今日，记为「当天插入」'
+              : '创建任务放进工作池，之后可以安排到某一天';
+          $('#qc-submit', root).textContent = d === 'inbox' ? '收集（回车）' : '创建（回车）';
+        }
+
+        function paintChips() {
+          var chip = form.querySelector('[data-capture-chip="quad"]');
+          chip.className = 'chip-btn q-' + quickQuad();
+          chip.textContent = QUAD_INFO[quickQuad()].label;
+          chip = form.querySelector('[data-capture-chip="prio"]');
+          chip.className = 'chip-btn p-' + quick().priority;
+          chip.textContent = '优先级 ' + PRIORITY_LABEL[quick().priority];
+          chip = form.querySelector('[data-capture-chip="resp"]');
+          chip.className = 'chip-btn resp-' + RESP_INFO[quick().monkey].cls;
+          chip.textContent = '责任 ' + RESP_INFO[quick().monkey].short;
+        }
+
+        form.addEventListener('change', function (e) {
+          if (e.target.name === 'dest') syncDest();
+        });
+        form.addEventListener('click', function (e) {
+          var chip = e.target.closest('[data-capture-chip]');
+          if (chip) {
+            cycleQuick(chip.getAttribute('data-capture-chip'));
+            paintChips();
+            render();
+            return;
+          }
+          var toggle = e.target.closest('[data-capture-notes="toggle"]');
+          if (toggle) {
+            notesWrap.style.display = notesWrap.style.display === 'none' ? 'block' : 'none';
+            if (notesWrap.style.display === 'block') notesWrap.querySelector('textarea').focus();
+          }
+        });
+        projectSelect.addEventListener('change', function () {
+          quick().projectId = projectSelect.value;
+          Store.save();
+        });
+
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var val = title.value.trim();
+          if (!val) { title.focus(); return; }
+          var notesEl = form.querySelector('textarea[name="notes"]');
+          var notes = notesEl ? notesEl.value.trim() : '';
+          var d = currentDest();
+          if (d === 'inbox') {
+            Store.data.inboxItems.push({ id: uid('in'), title: val, notes: notes, createdAt: nowStamp() });
+            Store.save();
+            created += 1;
+            countEl.textContent = '已收集 ' + created + ' 条 · 继续录入';
+          } else {
+            createQuickTask({ title: val, projectId: projectSelect.value, notes: notes, addToday: d === 'today' });
+            created += 1;
+            countEl.textContent = '已创建 ' + created + ' 条 · 继续录入';
+          }
+          title.value = '';
+          if (notesEl) notesEl.value = '';
+          title.focus();
+          render();
+        });
+
+        syncDest();
+        setTimeout(function () { title.focus(); }, 30);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 收集箱：澄清 / 编辑 / 转项目 / 删除
+   * ------------------------------------------------------------------ */
+  function findInboxItem(id) {
+    return (Store.data.inboxItems || []).filter(function (i) { return i.id === id; })[0] || null;
+  }
+  function removeInboxItem(id) {
+    Store.data.inboxItems = (Store.data.inboxItems || []).filter(function (i) { return i.id !== id; });
+  }
+
+  function openInboxClarify(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    var defaultProject = Store.project(ui.projectId) ? ui.projectId : 'inbox';
+    var q = quickQuad();
+
+    var html = '<form id="inbox-clarify-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>澄清为任务</h2>' +
+        '<p>收集于 ' + esc(item.createdAt) + '。确认下一步行动，再决定放到哪里。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="ci-title">工作项</label>' +
+          '<input class="input" id="ci-title" name="title" value="' + esc(item.title) + '" required></div>' +
+        '<div class="field"><label class="lbl" for="ci-notes">进展 & 下一步</label>' +
+          '<textarea class="textarea" id="ci-notes" name="notes" style="min-height:90px">' + esc(item.notes) + '</textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="ci-project">归属项目</label>' +
+            '<select class="select" id="ci-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
+          '<div class="field"><label class="lbl" for="ci-quad">四象限</label>' +
+            '<select class="select" id="ci-quad" name="quad">' +
+              ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+              }).join('') +
+            '</select></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+            [1, 2, 3].map(function (p) {
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+          '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
+            Object.keys(RESP_INFO).map(function (k) {
+              return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === quick().monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="ci-status">状态</label>' +
+            '<select class="select" id="ci-status" name="status">' +
+              STATUS_ORDER.map(function (st) { return '<option value="' + st + '">' + STATUS[st].label + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">计划完成日期</label>' +
+            '<input class="input" type="date" name="plannedEnd"></div>' +
+        '</div>' +
+        '<label class="check-line"><input type="checkbox" name="addToday"> 同时加入今日计划（记为「当天插入」）</label>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">澄清后收集项会从收集箱移除</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">保存为任务</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#inbox-clarify-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('工作项不能为空'); return; }
+          var quad = fd.get('quad') || 'q2';
+          var task = newTaskRecord({
+            projectId: fd.get('projectId'),
+            title: title,
+            notes: String(fd.get('notes') || '').trim(),
+            importance: (quad === 'q1' || quad === 'q2') ? 'important' : 'normal',
+            urgency: (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal',
+            priority: Number(fd.get('priority')) || 3,
+            monkey: fd.get('monkey') || 'mine',
+            status: 'todo',
+            plannedEnd: fd.get('plannedEnd') || ''
+          });
+          Store.data.tasks.unshift(task);
+          if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
+          if (fd.get('addToday')) addTaskToDay(task.id, todayStr(), 'adhoc');
+          removeInboxItem(item.id);
+          Store.save();
+          closeModal();
+          render();
+          toast('已澄清为任务');
+        });
+        setTimeout(function () { $('#ci-title', root).focus(); }, 30);
+      }
+    });
+  }
+
+  function openInboxEdit(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    openModal(
+      '<form id="inbox-edit-form">' +
+        '<div class="modal-head"><div style="flex:1"><h2>编辑收集项</h2></div>' +
+          '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+        '<div class="modal-body">' +
+          '<div class="field"><label class="lbl">内容</label><input class="input" name="title" value="' + esc(item.title) + '" required></div>' +
+          '<div class="field"><label class="lbl">备注</label><textarea class="textarea" name="notes" style="min-height:100px">' + esc(item.notes) + '</textarea></div>' +
+        '</div>' +
+        '<div class="modal-foot"><span class="spacer"></span>' +
+          '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+          '<button type="submit" class="btn btn-primary">保存</button></div>' +
+      '</form>',
+      {
+        onMount: function (root) {
+          var form = $('#inbox-edit-form', root);
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var fd = new FormData(form);
+            var title = String(fd.get('title') || '').trim();
+            if (!title) return;
+            item.title = title;
+            item.notes = String(fd.get('notes') || '').trim();
+            Store.save();
+            closeModal();
+            render();
+            toast('已保存');
+          });
+        }
+      }
+    );
+  }
+
+  function convertInboxToProject(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    confirmDialog('把这件收集转为项目？',
+      '会创建同名项目，收集项移除；之后可以在项目下拆行动项。',
+      '转为项目', function () {
+        var p = {
+          id: uid('p'), short: item.title.slice(0, 12), title: item.title,
+          notes: item.notes || '', status: 'doing', createdAt: todayStr(),
+          plannedStart: '', plannedEnd: ''
+        };
+        Store.data.projects.push(p);
+        removeInboxItem(item.id);
+        Store.save();
+        ui.projectId = p.id;
+        clearSelection();
+        closeModal();
+        if (currentRoute() !== 'projects') location.hash = '#/projects';
+        else render();
+        toast('已转为项目，可以开始拆行动项');
+      });
+  }
+
+  function deleteInboxItem(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    confirmDialog('删除这条收集？', '删除后不可恢复，建议先澄清为任务或项目。', '删除', function () {
+      removeInboxItem(id);
+      Store.save();
+      render();
+      toast('已删除');
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 项目下新建行动项
+   * ------------------------------------------------------------------ */
+  function openNewProjectTask(projectId) {
+    var project = Store.project(projectId) || Store.project('inbox');
+    var q = quickQuad();
+    var html = '<form id="new-project-task-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>新建行动项</h2>' +
+        '<p>添加到「' + esc(project.title) + '」。也可以直接用项目页的快速录入栏连续创建。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="np-task-title">工作项</label>' +
+          '<input class="input" id="np-task-title" name="title" placeholder="下一步具体做什么？" required></div>' +
+        '<div class="field"><label class="lbl" for="np-task-notes">进展 & 下一步</label>' +
+          '<textarea class="textarea" id="np-task-notes" name="notes" style="min-height:90px"></textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="np-task-quad">四象限</label>' +
+            '<select class="select" id="np-task-quad" name="quad">' +
+              ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+              }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+            [1, 2, 3].map(function (p) {
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
+            Object.keys(RESP_INFO).map(function (k) {
+              return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === quick().monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+          '<div class="field"><label class="lbl" for="np-task-status">状态</label>' +
+            '<select class="select" id="np-task-status" name="status">' +
+              STATUS_ORDER.map(function (st) { return '<option value="' + st + '">' + STATUS[st].label + '</option>'; }).join('') +
+            '</select></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">计划开始日期</label><input class="input" type="date" name="plannedStart"></div>' +
+          '<div class="field"><label class="lbl">计划完成日期</label><input class="input" type="date" name="plannedEnd"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">创建后可在表格里直接微调</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">创建行动项</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#new-project-task-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('工作项不能为空'); return; }
+          var quad = fd.get('quad') || 'q2';
+          var task = newTaskRecord({
+            projectId: project.id,
+            title: title,
+            notes: String(fd.get('notes') || '').trim(),
+            importance: (quad === 'q1' || quad === 'q2') ? 'important' : 'normal',
+            urgency: (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal',
+            priority: Number(fd.get('priority')) || 3,
+            monkey: fd.get('monkey') || 'mine',
+            status: 'todo',
+            plannedStart: fd.get('plannedStart') || '',
+            plannedEnd: fd.get('plannedEnd') || ''
+          });
+          Store.data.tasks.unshift(task);
+          if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
+          Store.save();
+          closeModal();
+          render();
+          toast('行动项已创建');
+        });
+        setTimeout(function () { $('#np-task-title', root).focus(); }, 30);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层：新建项目
+   * ------------------------------------------------------------------ */
+  function openNewProject() {
+    var html = '<form id="new-project-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>新建项目</h2>' +
+        '<p>需要多步处理的事情建为项目，再拆行动项；简单任务可直接放「独立任务」。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="np-title">项目名称</label>' +
+          '<input class="input" id="np-title" name="title" placeholder="例如：过保信创替换｜Argus 深圳 PKS 集群替换" required></div>' +
+        '<div class="field"><label class="lbl" for="np-notes">项目进展 & 下一步</label>' +
+          '<textarea class="textarea" id="np-notes" name="notes" style="min-height:100px" placeholder="进展：&#10;下一步："></textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="np-status">项目状态</label>' +
+            '<select class="select" id="np-status" name="status">' +
+              STATUS_ORDER.map(function (s) { return '<option value="' + s + '"' + (s === 'doing' ? ' selected' : '') + '>' + STATUS[s].label + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">计划开始日期</label>' +
+            '<input class="input" type="date" name="plannedStart" value="' + todayStr() + '"></div>' +
+        '</div>' +
+        '<div class="field"><label class="lbl">截止日期</label>' +
+          '<input class="input" type="date" name="plannedEnd"></div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">创建后会出现在左侧项目列表</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">创建项目</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#new-project-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('请填写项目名称'); return; }
+          var p = {
+            id: uid('p'), short: title.slice(0, 12), title: title,
+            notes: String(fd.get('notes') || '').trim(),
+            status: fd.get('status') || 'doing', createdAt: todayStr(),
+            plannedStart: fd.get('plannedStart') || '', plannedEnd: fd.get('plannedEnd') || ''
+          };
+          Store.data.projects.push(p);
+          Store.save();
+          ui.projectId = p.id;
+          clearSelection();
+          closeModal();
+          render();
+          toast('项目已创建，可以开始拆行动项');
+        });
+        setTimeout(function () { $('#np-title', root).focus(); }, 30);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层：从项目加入今日
+   * ------------------------------------------------------------------ */
+  function openPoolPicker(projectFilter) {
+    var date = ui.date;
+    var existing = Store.tasksOfDay(date).filter(function (e) { return !e.item.removed; })
+      .map(function (e) { return e.task.id; });
+    var candidates = Store.data.tasks.filter(function (t) {
+      return isActive(t) && existing.indexOf(t.id) === -1;
+    });
+    var day = Store.day(date, false) || { items: [] };
+    var plannedMode = !day.planningClosedAt;
+    var selected = {};
+    var query = '';
+    var filter = projectFilter || 'all';
+
+    var projectOpts = '<option value="all">全部项目</option>' + Store.data.projects.map(function (p) {
+      return '<option value="' + p.id + '"' + (p.id === filter ? ' selected' : '') + '>' + esc(p.short || p.title) + '</option>';
+    }).join('');
+
+    var html = '<form id="picker-form">' +
+      '<div class="modal-head"><div style="flex:1"><h2>从项目加入 ' + fmtShort(date) + '</h2>' +
+        '<p>' + (plannedMode
+          ? '当前是晨间计划：加入的任务会记为「工作池 · 计划内」。'
+          : '今天已经开始工作：加入的任务会记为「工作池 · 计划外」，复盘时能看出计划被打断的情况。') + '</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="toolbar" style="margin-bottom:0">' +
+          '<div class="search">' + icon('search') + '<input id="pick-search" type="search" placeholder="搜索任务 / 项目…"></div>' +
+          '<select id="pick-project" class="select-compact">' + projectOpts + '</select>' +
+          '<span class="spacer"></span><span class="muted">共 ' + candidates.length + ' 项可加入</span>' +
+        '</div>' +
+        '<div class="pick-list" id="pick-list"></div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="count" id="pick-count">未选择</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary" id="pick-submit" disabled>加入今日</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      size: 'lg',
+      onMount: function (root) {
+        var listEl = $('#pick-list', root);
+
+        function draw() {
+          var list = candidates.filter(function (t) {
+            if (filter !== 'all' && t.projectId !== filter) return false;
+            if (query) {
+              var p = Store.project(t.projectId);
+              var hay = (t.title + ' ' + t.notes + ' ' + (p ? p.title : '')).toLowerCase();
+              if (hay.indexOf(query) === -1) return false;
+            }
+            return true;
+          }).sort(function (a, b) {
+            var pa = Store.project(a.projectId), pb = Store.project(b.projectId);
+            var aa = pa && pa.inbox ? 1 : 0, bb = pb && pb.inbox ? 1 : 0;
+            if (aa !== bb) return aa - bb;
+            return a.priority - b.priority;
+          });
+
+          listEl.innerHTML = list.length ? list.map(function (t) {
+            var p = Store.project(t.projectId);
+            var checked = !!selected[t.id];
+            return '<label class="pick-row' + (checked ? ' checked' : '') + '">' +
+              '<input type="checkbox" value="' + t.id + '"' + (checked ? ' checked' : '') + '>' +
+              '<div class="pick-main"><div class="pick-title">' + esc(t.title) + '</div>' +
+                '<div class="pick-meta"><span class="badge badge-soft">' + esc(p ? (p.short || p.title) : '—') + '</span>' +
+                  quadTag(t) + prioTag(t) + respTag(t.monkey) + statusChip(t.status) +
+                  (t.notes ? '<span>' + esc(firstLine(t.notes)) + '</span>' : '') +
+                '</div></div>' +
+            '</label>';
+          }).join('') : '<div class="pick-empty">没有符合条件的任务</div>';
+
+          var n = Object.keys(selected).length;
+          $('#pick-count', root).textContent = n ? '已选择 ' + n + ' 项' : '未选择';
+          $('#pick-submit', root).disabled = n === 0;
+        }
+
+        $('#pick-search', root).addEventListener('input', function (e) {
+          query = e.target.value.trim().toLowerCase();
+          draw();
+        });
+        $('#pick-project', root).addEventListener('change', function (e) {
+          filter = e.target.value;
+          draw();
+        });
+        listEl.addEventListener('change', function (e) {
+          if (!e.target.matches('input[type="checkbox"]')) return;
+          if (e.target.checked) selected[e.target.value] = true;
+          else delete selected[e.target.value];
+          e.target.closest('.pick-row').classList.toggle('checked', e.target.checked);
+          draw();
+        });
+        $('#picker-form', root).addEventListener('submit', function (e) {
+          e.preventDefault();
+          var ids = Object.keys(selected);
+          if (!ids.length) return;
+          var added = 0;
+          ids.forEach(function (id) { if (addTaskToDay(id, date)) added += 1; });
+          Store.save();
+          closeModal();
+          toast('已加入 ' + added + ' 项 · 记为「' + (plannedMode ? '工作池 · 计划内' : '工作池 · 计划外') + '」');
+          render();
+        });
+        draw();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层：批量粘贴
+   * ------------------------------------------------------------------ */
+  function openPasteImport() {
+    var route = currentRoute();
+    var defaultProject = route === 'projects' ? ui.projectId : (quick().projectId || 'inbox');
+    if (!Store.project(defaultProject)) defaultProject = 'inbox';
+    var withToday = route === 'today';
+    var attrs = {
+      importance: quick().importance,
+      urgency: quick().urgency,
+      priority: quick().priority,
+      monkey: quick().monkey
+    };
+    function attrsQuad() {
+      return quadrantOf({ importance: attrs.importance, urgency: attrs.urgency });
+    }
+
+    var html = '<form id="paste-form">' +
+      '<div class="modal-head"><div style="flex:1"><h2>批量粘贴</h2>' +
+        '<p>从 Excel / 备忘录复制一列任务，一行一条；统一应用下面的属性，创建后可逐条微调。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="paste-project">归属项目</label>' +
+            '<select class="select" id="paste-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
+          '<div class="field"><label class="lbl">统一属性 <span class="hintline">点击切换</span></label>' +
+            '<div class="qc-chips">' +
+              '<button type="button" class="chip-btn q-' + attrsQuad() + '" data-paste-chip="quad">' + QUAD_INFO[attrsQuad()].label + '</button>' +
+              '<button type="button" class="chip-btn p-' + attrs.priority + '" data-paste-chip="prio">优先级 ' + PRIORITY_LABEL[attrs.priority] + '</button>' +
+              '<button type="button" class="chip-btn resp-' + RESP_INFO[attrs.monkey].cls + '" data-paste-chip="resp">责任 ' + RESP_INFO[attrs.monkey].short + '</button>' +
+            '</div></div>' +
+        '</div>' +
+        '<div class="field"><label class="lbl" for="paste-text">任务列表</label>' +
+          '<textarea class="textarea" id="paste-text" name="text" style="min-height:180px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px" placeholder="一行一条任务，例如：&#10;整理 PKS 集群告警规则&#10;更新迁移实施记录&#10;回复业务方邮件"></textarea></div>' +
+        '<label class="check-line"><input type="checkbox" id="paste-today"' + (withToday ? ' checked' : '') + '> 同时加入今日计划（记为「当天插入」）</label>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted" id="paste-count">0 条</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary" id="paste-submit" disabled>创建任务</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      size: 'lg',
+      onMount: function (root) {
+        var form = $('#paste-form', root);
+        var textarea = $('#paste-text', root);
+        var countEl = $('#paste-count', root);
+        var submit = $('#paste-submit', root);
+
+        function lines() {
+          return textarea.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+        }
+        function updateCount() {
+          var n = lines().length;
+          countEl.textContent = n + ' 条';
+          submit.disabled = n === 0;
+        }
+        function paintChips() {
+          var chip = form.querySelector('[data-paste-chip="quad"]');
+          chip.className = 'chip-btn q-' + attrsQuad();
+          chip.textContent = QUAD_INFO[attrsQuad()].label;
+          chip = form.querySelector('[data-paste-chip="prio"]');
+          chip.className = 'chip-btn p-' + attrs.priority;
+          chip.textContent = '优先级 ' + PRIORITY_LABEL[attrs.priority];
+          chip = form.querySelector('[data-paste-chip="resp"]');
+          chip.className = 'chip-btn resp-' + RESP_INFO[attrs.monkey].cls;
+          chip.textContent = '责任 ' + RESP_INFO[attrs.monkey].short;
+        }
+        form.addEventListener('click', function (e) {
+          var chip = e.target.closest('[data-paste-chip]');
+          if (!chip) return;
+          var field = chip.getAttribute('data-paste-chip');
+          if (field === 'quad') {
+            var order = ['q1', 'q2', 'q3', 'q4'];
+            var next = order[(order.indexOf(attrsQuad()) + 1) % 4];
+            attrs.importance = (next === 'q1' || next === 'q2') ? 'important' : 'normal';
+            attrs.urgency = (next === 'q1' || next === 'q3') ? 'urgent' : 'normal';
+          } else if (field === 'prio') {
+            attrs.priority = attrs.priority === 1 ? 2 : attrs.priority === 2 ? 3 : 1;
+          } else {
+            attrs.monkey = attrs.monkey === 'mine' ? 'assist' : attrs.monkey === 'assist' ? 'assist_blocked' : 'mine';
+          }
+          paintChips();
+        });
+        textarea.addEventListener('input', updateCount);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var list = lines();
+          if (!list.length) return;
+          var projectId = $('#paste-project', root).value;
+          var addToday = $('#paste-today', root).checked;
+          var created = 0;
+          list.forEach(function (title) {
+            var t = newTaskRecord({
+              title: title, projectId: projectId,
+              importance: attrs.importance, urgency: attrs.urgency,
+              priority: attrs.priority, monkey: attrs.monkey
+            });
+            Store.data.tasks.unshift(t);
+            if (addToday) addTaskToDay(t.id, todayStr(), 'adhoc');
+            created += 1;
+          });
+          Store.save();
+          closeModal();
+          render();
+          toast('已创建 ' + created + ' 条任务');
+        });
+        updateCount();
+        setTimeout(function () { textarea.focus(); }, 30);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 弹层：日终复盘
+   * ------------------------------------------------------------------ */
+  function openEndDay() {
+    var date = ui.date;
+    var next = addDaysStr(date, 1);
+    var unfinished = Store.tasksOfDay(date).filter(function (e) {
+      return !e.item.removed && !isDone(e.task);
+    });
+
+    if (!unfinished.length) {
+      toast('这一天的计划已经全部完成，不用结转');
+      return;
+    }
+
+    var rows = unfinished.map(function (e) {
+      var t = e.task;
+      return '<div class="endday-row">' +
+        '<div class="endday-main"><div class="task-title">' + esc(t.title) + '</div>' +
+          '<div class="task-meta">' + statusChip(t.status) + quadTag(t) + prioTag(t) + sourceBadge(e.item.source) + '</div>' +
+        '</div>' +
+        '<select class="select-compact" name="plan_' + t.id + '">' +
+          '<option value="carry" selected>顺延到 ' + fmtShort(next) + '</option>' +
+          '<option value="keep">留在本日</option>' +
+          '<option value="return">未完成，回归工作池</option>' +
+        '</select>' +
+      '</div>';
+    }).join('');
+
+    var html = '<form id="endday-form">' +
+      '<div class="modal-head"><div style="flex:1"><h2>日终复盘 · ' + fmtShort(date) + '</h2>' +
+        '<p>还有 ' + unfinished.length + ' 项没完成，确认每一项的去向。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body"><div class="endday-list">' + rows + '</div>' +
+        '<p class="muted" style="font-size:11.5px;margin:12px 0 0">「顺延」移动到 ' + fmtShort(next) + ' 的当日计划；「回归工作池」保留在项目中但离开今日计划。两种操作都会在当日记录里留痕，方便复盘。</p>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">共 ' + unfinished.length + ' 项</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">确认结转</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      size: 'lg',
+      onMount: function (root) {
+        $('#endday-form', root).addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(e.target);
+          var carried = 0, returned = 0, kept = 0;
+          unfinished.forEach(function (entry) {
+            var t = entry.task;
+            var choice = fd.get('plan_' + t.id);
+            if (choice === 'carry') {
+              if (addTaskToDay(t.id, next, entry.item.source)) {
+                var nextItem = dayItem(t.id, next);
+                if (nextItem) nextItem.carried = true;
+                carried += 1;
+              }
+              returnToPool(t.id, date, 'carried');
+            } else if (choice === 'return') {
+              returnToPool(t.id, date, 'returned');
+              returned += 1;
+            } else {
+              kept += 1;
+            }
+          });
+          Store.save();
+          closeModal();
+          ui.date = next;
+          if (currentRoute() === 'today') render();
+          else location.hash = '#/today';
+          var parts = [];
+          if (carried) parts.push(carried + ' 项顺延');
+          if (returned) parts.push(returned + ' 项回归工作池');
+          if (kept) parts.push(kept + ' 项保留');
+          toast('已结转：' + parts.join('，'));
+        });
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 重置
+   * ------------------------------------------------------------------ */
+  function confirmReset() {
+    openModal(
+      '<div class="modal-head"><div style="flex:1"><h2>数据管理</h2>' +
+        '<p>数据保存在本机 SQLite，修改会自动保存。建议定期导出备份。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="data-row"><div><b>导出备份</b><span>下载完整 JSON 备份文件</span></div>' +
+          '<button type="button" class="btn btn-sm" data-action="export-data">导出</button></div>' +
+        '<div class="data-row"><div><b>导入备份</b><span>用 JSON 备份覆盖当前数据</span></div>' +
+          '<button type="button" class="btn btn-sm" data-action="import-data">选择文件</button></div>' +
+        '<div class="data-row"><div><b>清空数据</b><span>删除所有项目、任务和计划，不可恢复</span></div>' +
+          '<button type="button" class="btn btn-sm btn-danger" data-action="reset-empty-data">清空</button></div>' +
+        '<div class="data-row"><div><b>载入演示数据</b><span>恢复一组示例项目，方便体验功能</span></div>' +
+          '<button type="button" class="btn btn-sm" data-action="reset-demo-data">载入</button></div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
+    );
+  }
+
+  async function performReset(mode) {
+    try {
+      await Store.reset(mode);
+      ui.date = todayStr();
+      ui.projectId = 'inbox';
+      clearSelection();
+      ui.hideAssist = false;
+      ui.hintClosed = false;
+      closeDrawer();
+      closeModal();
+      render();
+      setSync('saved');
+      toast(mode === 'demo' ? '已载入演示数据' : '数据已清空');
+    } catch (err) {
+      toast('操作失败：' + (err && err.message ? err.message : err));
+    }
+  }
+
+  function doReset(mode) {
+    var isDemo = mode === 'demo';
+    confirmDialog(
+      isDemo ? '载入演示数据？' : '清空所有数据？',
+      isDemo ? '当前数据会被替换为一组示例项目。建议先导出备份。' : '所有项目、任务、收集箱和计划都会被删除，且不可恢复。建议先导出备份。',
+      isDemo ? '载入演示数据' : '确认清空',
+      function () { performReset(mode); }
+    );
+  }
+
+  async function exportData() {
+    try {
+      await window.GTD_API.exportState();
+      toast('备份已导出');
+    } catch (err) {
+      toast('导出失败');
+    }
+  }
+
+  function importData() {
+    var input = document.getElementById('gtd-import-file');
+    if (input) {
+      input.value = '';
+      input.click();
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 耗时 popover
+   * ------------------------------------------------------------------ */
+  function openTimePopover(anchor, taskId, date) {
+    closePopover();
+    var t = Store.task(taskId);
+    var item = dayItem(taskId, date);
+    if (!t || !item) { toast('请先把任务加入当日计划'); return; }
+
+    var el = document.createElement('div');
+    el.className = 'popover';
+    el.setAttribute('data-popover', '1');
+    el.innerHTML = '<h4>记录耗时 · ' + fmtShort(date) + '</h4>' +
+      '<div class="pop-actions">' +
+        '<button type="button" class="btn btn-sm" data-mins="15">+15m</button>' +
+        '<button type="button" class="btn btn-sm" data-mins="30">+30m</button>' +
+        '<button type="button" class="btn btn-sm" data-mins="60">+1h</button>' +
+      '</div>' +
+      '<div class="pop-custom"><input class="input" type="number" min="1" max="600" step="5" placeholder="自定义分钟">' +
+        '<button type="button" class="btn btn-sm btn-primary" data-custom="1">记录</button></div>' +
+      '<div class="pop-note">任务累计 ' + (minutesText(t.totalMinutes) || '0 分钟') + ' · 当日 ' + (minutesText(item.minutes) || '0 分钟') + '</div>';
+    document.body.appendChild(el);
+
+    var rect = anchor.getBoundingClientRect();
+    var width = 224, height = 168;
+    var left = Math.min(Math.max(12, rect.left), window.innerWidth - width - 12);
+    var top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 12) top = Math.max(12, rect.top - height - 6);
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+
+    function apply(mins) {
+      var num = Math.round(Number(mins));
+      if (!num || num < 1) return;
+      if (!logMinutes(taskId, date, num)) { toast('记录失败'); return; }
+      Store.save();
+      closePopover();
+      toast('已记录 ' + (minutesText(num) || num + 'm'));
+      if (ui.drawerTask === taskId) refreshDrawer();
+      render();
+    }
+
+    el.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-mins]');
+      if (btn) { apply(btn.getAttribute('data-mins')); return; }
+      if (e.target.closest('[data-custom]')) apply(el.querySelector('input').value);
+    });
+  }
+
+  function openHistory() {
+    var today = todayStr();
+    var dates = Object.keys(Store.data.days || {});
+    for (var i = 0; i < 21; i++) {
+      var d = addDaysStr(today, -i);
+      if (dates.indexOf(d) === -1) dates.push(d);
+    }
+    dates.sort().reverse();
+    dates = dates.slice(0, 30);
+
+    var rows = dates.map(function (date) {
+      var entries = Store.tasksOfDay(date).filter(function (e) { return !e.item.removed; });
+      var done = entries.filter(function (e) { return e.task.status === 'done'; }).length;
+      var minutes = entries.reduce(function (sum, e) { return sum + (Number(e.item.minutes) || 0); }, 0);
+      var planned = entries.filter(function (e) { return e.item.source === 'pool_planned'; }).length;
+      var unplanned = entries.filter(function (e) { return e.item.source === 'pool_unplanned'; }).length;
+      var adhoc = entries.filter(function (e) { return e.item.source === 'adhoc'; }).length;
+      return '<button type="button" class="history-row' + (date === ui.date ? ' active' : '') + '" data-action="go-date" data-date="' + date + '">' +
+        '<span class="hr-date">' + fmtCN(date) + (date === today ? ' · 今天' : '') + '</span>' +
+        '<span class="hr-meta">' + (entries.length ? done + '/' + entries.length + ' 完成' : '无计划') +
+          (entries.length ? ' · 计划内 ' + planned + ' · 计划外 ' + unplanned + ' · 插入 ' + adhoc : '') +
+          (minutes ? ' · ' + minutesText(minutes) : '') +
+        '</span>' +
+      '</button>';
+    }).join('');
+
+    openModal(
+      '<div class="modal-head"><div style="flex:1"><h2>选择日期</h2><p>每天的计划与来源都会保留，可随时回看。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body"><div class="history-list">' + rows + '</div></div>' +
+      '<div class="modal-foot"><span class="muted">保留最近 30 天有记录的日期</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
+    );
+  }
+
+  function handleQuickAdd(input) {
+    var scope = input.getAttribute('data-quick-scope');
+    var title = input.value.trim();
+    if (!title) return;
+    var projectId = scope === 'project'
+      ? input.getAttribute('data-quick-projectid')
+      : (quick().projectId || 'inbox');
+    createQuickTask({ title: title, projectId: projectId, addToday: scope === 'today' });
+    render({ focus: scope === 'today' ? '#today-quick-input' : '#project-quick-input' });
+  }
+
+  function openQuadrantList(q) {
+    var info = QUAD_INFO[q];
+    var list = Store.data.tasks.filter(isActive).filter(function (t) { return quadrantOf(t) === q; });
+    if (ui.hideAssist) list = list.filter(function (t) { return t.monkey === 'mine'; });
+    list.sort(function (a, b) { return a.priority - b.priority; });
+    var rows = list.map(function (t) {
+      var project = Store.project(t.projectId);
+      return '<div class="list-row" data-action="open-task" data-id="' + t.id + '">' +
+        '<span class="l-title">' + esc(t.title) + '</span>' +
+        respTag(t.monkey) +
+        '<span class="l-side">' + esc(project ? project.short : '') + ' · ' + statusChip(t.status) + '</span>' +
+      '</div>';
+    }).join('');
+    openModal(
+      '<div class="modal-head"><div style="flex:1"><h2>' + info.label + ' · ' + list.length + ' 项</h2>' +
+        '<p>' + info.action + '。点击任意条目打开详情。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body"><div class="list-plain">' + (rows || '<div class="m-empty">暂无条目</div>') + '</div></div>' +
+      '<div class="modal-foot"><span class="spacer"></span><button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
+    );
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 悬停提示
+   * ------------------------------------------------------------------ */
+  var tipEl = null;
+  var tipTarget = null;
+
+  function showTip(el) {
+    var text = el.getAttribute('data-tip');
+    if (!text) return;
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.className = 'tooltip';
+      document.body.appendChild(tipEl);
+    }
+    tipTarget = el;
+    tipEl.textContent = text;
+    tipEl.classList.add('show');
+    var rect = el.getBoundingClientRect();
+    var width = tipEl.offsetWidth;
+    var height = tipEl.offsetHeight;
+    var left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8);
+    var top = rect.top - height - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tipEl.style.left = left + 'px';
+    tipEl.style.top = top + 'px';
+  }
+
+  function hideTip() {
+    if (tipEl) tipEl.classList.remove('show');
+    tipTarget = null;
+  }
+
+  function onTipOver(e) {
+    var el = e.target.closest && e.target.closest('[data-tip]');
+    if (el) {
+      if (el !== tipTarget) showTip(el);
+    } else if (tipTarget && !tipTarget.contains(e.target)) {
+      hideTip();
+    }
+  }
+
+  function onTipOut(e) {
+    if (!tipTarget) return;
+    if (e.relatedTarget && tipTarget.contains(e.relatedTarget)) return;
+    hideTip();
+  }
+
+  function onTipFocus(e) {
+    var el = e.target.closest && e.target.closest('[data-tip]');
+    if (el) showTip(el);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 拖拽
+   * ------------------------------------------------------------------ */
+  var dragPayload = null;
+
+  function onDragStart(e) {
+    var taskEl = e.target.closest && e.target.closest('[data-drag-task]');
+    var projectEl = e.target.closest && e.target.closest('[data-drag-project]');
+    if (!taskEl && !projectEl) return;
+    dragPayload = taskEl
+      ? { type: 'task', id: taskEl.getAttribute('data-drag-task') }
+      : { type: 'project', id: projectEl.getAttribute('data-drag-project') };
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', JSON.stringify(dragPayload));
+    } catch (err) { /* 忽略 */ }
+    document.body.classList.add('is-dragging');
+  }
+
+  function clearDropHighlight() {
+    $$('.drop-active').forEach(function (el) { el.classList.remove('drop-active'); });
+  }
+
+  function onDragOver(e) {
+    if (!dragPayload) return;
+    var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
+    var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
+    var target = null;
+    if (todayTarget && dragPayload.type === 'task') target = todayTarget;
+    else if (projectTarget) target = projectTarget;
+    if (!target) return;
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* 忽略 */ }
+    clearDropHighlight();
+    target.classList.add('drop-active');
+  }
+
+  function onDragLeave(e) {
+    var el = e.target.closest && e.target.closest('.drop-active');
+    if (!el) return;
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    el.classList.remove('drop-active');
+  }
+
+  function cleanupDrag() {
+    dragPayload = null;
+    document.body.classList.remove('is-dragging');
+    clearDropHighlight();
+  }
+
+  function onDrop(e) {
+    if (!dragPayload) return;
+    var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
+    var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
+    if (!todayTarget && !projectTarget) { cleanupDrag(); return; }
+    e.preventDefault();
+    var payload = dragPayload;
+    if (todayTarget && payload.type === 'task') {
+      dropTaskToToday(payload.id);
+    } else if (projectTarget) {
+      var targetId = projectTarget.getAttribute('data-project-id');
+      if (payload.type === 'task') moveTaskToProject(payload.id, targetId);
+      else reorderProject(payload.id, targetId);
+    }
+    cleanupDrag();
+  }
+
+  function dropTaskToToday(taskId) {
+    var task = Store.task(taskId);
+    if (!task) return;
+    var added = addTaskToDay(taskId, todayStr());
+    var item = dayItem(taskId, todayStr());
+    Store.save();
+    ui.date = todayStr();
+    if (currentRoute() !== 'today') location.hash = '#/today';
+    else render();
+    if (added && item) {
+      toast('已加入今日 · 记为「' + SOURCE_INFO[item.source].label + '」');
+    } else {
+      toast('已经在今日计划中');
+    }
+  }
+
+  function moveTaskToProject(taskId, targetId) {
+    var task = Store.task(taskId);
+    var project = Store.project(targetId);
+    if (!task || !project) return;
+    if (task.projectId === targetId) {
+      toast('已经在「' + (project.short || project.title) + '」');
+      return;
+    }
+    task.projectId = targetId;
+    Store.save();
+    render();
+    toast('任务已移动到「' + (project.short || project.title) + '」');
+  }
+
+  function reorderProject(draggedId, targetId) {
+    if (draggedId === targetId) return;
+    var draggedProject = Store.project(draggedId);
+    if (draggedProject && draggedProject.inbox) { toast('「独立任务」空项目固定在顶部'); return; }
+    var list = Store.data.projects;
+    var from = -1;
+    list.forEach(function (p, i) { if (p.id === draggedId) from = i; });
+    if (from < 0) return;
+    var moved = list.splice(from, 1)[0];
+    var targetIndex = -1;
+    list.forEach(function (p, i) { if (p.id === targetId) targetIndex = i; });
+    if (targetIndex < 0) targetIndex = list.length;
+    list.splice(targetIndex, 0, moved);
+    var inboxIndex = -1;
+    list.forEach(function (p, i) { if (p.inbox) inboxIndex = i; });
+    if (inboxIndex > 0) {
+      var inboxProject = list.splice(inboxIndex, 1)[0];
+      list.unshift(inboxProject);
+    }
+    Store.save();
+    render();
+    toast('项目顺序已调整');
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 事件
+   * ------------------------------------------------------------------ */
+  function onDocClick(e) {
+    var el = e.target.closest('[data-action]');
+    if (!el) {
+      if (!e.target.closest('[data-popover]')) closePopover();
+      return;
+    }
+    var action = el.getAttribute('data-action');
+    var id = el.getAttribute('data-id');
+    var date = el.getAttribute('data-date');
+
+    switch (action) {
+      case 'close-modal': closeModal(); break;
+      case 'close-drawer': closeDrawer(); break;
+      case 'shift-day': ui.date = addDaysStr(ui.date, Number(el.getAttribute('data-delta')) || 0); render(); break;
+      case 'go-today': ui.date = todayStr(); if (currentRoute() !== 'today') location.hash = '#/today'; else render(); break;
+      case 'go-date': closeModal(); ui.date = date; if (currentRoute() !== 'today') location.hash = '#/today'; else render(); break;
+      case 'open-history': openHistory(); break;
+      case 'toggle-planning': togglePlanning(); break;
+      case 'end-day': openEndDay(); break;
+      case 'new-task':
+        openQuickCapture(currentRoute() === 'today' ? 'today' : currentRoute() === 'projects' ? 'pool' : 'inbox');
+        break;
+      case 'new-inbox': openQuickCapture('inbox'); break;
+      case 'new-project': openNewProject(); break;
+      case 'new-project-task': openNewProjectTask(el.getAttribute('data-project')); break;
+      case 'inbox-clarify': openInboxClarify(id); break;
+      case 'inbox-project': convertInboxToProject(id); break;
+      case 'inbox-edit': openInboxEdit(id); break;
+      case 'inbox-delete': deleteInboxItem(id); break;
+      case 'pick-pool': openPoolPicker(el.getAttribute('data-project') || null); break;
+      case 'paste-import': openPasteImport(); break;
+      case 'open-task': closeModal(); openTaskDrawer(id); break;
+      case 'open-quadrant': openQuadrantList(el.getAttribute('data-quad')); break;
+      case 'open-project': openProjectDrawer(id); break;
+      case 'select-project':
+        ui.projectId = id;
+        clearSelection();
+        render();
+        break;
+      case 'goto-project':
+        ui.projectId = id;
+        clearSelection();
+        if (currentRoute() !== 'projects') location.hash = '#/projects';
+        else render();
+        break;
+      case 'add-to-day': {
+        if (addTaskToDay(id, todayStr())) {
+          Store.save();
+          toast('已加入今日计划');
+        } else {
+          toast('已经在今日计划中了');
+        }
+        render();
+        break;
+      }
+      case 'complete-task': {
+        var t = Store.task(id);
+        if (t) { setStatus(t, 'done'); Store.save(); toast('已完成'); render(); }
+        break;
+      }
+      case 'reopen-task': {
+        var r = Store.task(id);
+        if (r) { setStatus(r, r.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); render(); }
+        break;
+      }
+      case 'return-to-pool': {
+        if (returnToPool(id, date || ui.date, 'returned')) {
+          Store.save();
+          toast('未完成，已回归工作池');
+        }
+        render();
+        break;
+      }
+      case 'log-time': openTimePopover(el, id, date || ui.date); break;
+      case 'cycle-quick': cycleQuick(el.getAttribute('data-field')); render(); break;
+      case 'clear-selection': clearSelection(); render(); break;
+      case 'bulk-add-day': {
+        var ids = selectedIds();
+        if (!ids.length) break;
+        var added = 0;
+        ids.forEach(function (tid) { if (addTaskToDay(tid, todayStr())) added += 1; });
+        Store.save();
+        clearSelection();
+        toast('已加入 ' + added + ' 项到今日计划');
+        render();
+        break;
+      }
+      case 'dismiss-hint': ui.hintClosed = true; render(); break;
+      case 'reset-demo': confirmReset(); break;
+      case 'reset-empty-data': doReset('empty'); break;
+      case 'reset-demo-data': doReset('demo'); break;
+      case 'export-data': exportData(); break;
+      case 'import-data': importData(); break;
+      case 'confirm-pending':
+        var fn = pendingConfirm;
+        pendingConfirm = null;
+        closeModal();
+        if (fn) fn();
+        break;
+      case 'drawer-add-day':
+        if (addTaskToDay(ui.drawerTask, ui.date)) {
+          Store.save();
+          toast('已加入 ' + fmtShort(ui.date));
+          refreshDrawer();
+          render();
+        }
+        break;
+      case 'drawer-return':
+        if (returnToPool(ui.drawerTask, ui.date, 'returned')) {
+          Store.save();
+          toast('未完成，已回归工作池');
+          closeDrawer();
+          render();
+        }
+        break;
+      case 'drawer-complete': {
+        var d = Store.task(ui.drawerTask);
+        if (d) { setStatus(d, 'done'); Store.save(); closeDrawer(); toast('已完成'); render(); }
+        break;
+      }
+      case 'drawer-close-task': {
+        var c = Store.task(ui.drawerTask);
+        if (c) { setStatus(c, 'closed'); Store.save(); closeDrawer(); toast('任务已关闭'); render(); }
+        break;
+      }
+      case 'drawer-reopen': {
+        var rp = Store.task(ui.drawerTask);
+        if (rp) { setStatus(rp, rp.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); refreshDrawer(); render(); }
+        break;
+      }
+      case 'drawer-convert': convertTaskToProject(); break;
+      case 'drawer-log': {
+        var dl = Store.task(ui.drawerTask);
+        if (!dl) break;
+        var logDate = date || todayStr();
+        var mins = Number(el.getAttribute('data-mins')) || 15;
+        if (logMinutes(dl.id, logDate, mins)) {
+          Store.save();
+          toast('已记录 ' + (minutesText(mins) || mins + 'm'));
+          refreshDrawer();
+          render();
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+
+  function onDocChange(e) {
+    var el = e.target;
+    if (el.matches('select[data-action="set-status"]')) {
+      var t = Store.task(el.getAttribute('data-id'));
+      if (t) { setStatus(t, el.value); Store.save(); toast('状态已更新为「' + STATUS[t.status].label + '」'); render(); }
+      return;
+    }
+    if (el.matches('select[data-action="set-quad"]')) {
+      var tq = Store.task(el.getAttribute('data-id'));
+      if (tq) { setQuadrant(tq, el.value); Store.save(); render(); }
+      return;
+    }
+    if (el.matches('select[data-action="set-prio"]')) {
+      var tp = Store.task(el.getAttribute('data-id'));
+      if (tp) { tp.priority = Number(el.value) || 3; Store.save(); render(); }
+      return;
+    }
+    if (el.matches('select[data-action="set-resp"]')) {
+      var tr = Store.task(el.getAttribute('data-id'));
+      if (tr) { tr.monkey = el.value; Store.save(); render(); }
+      return;
+    }
+    if (el.matches('select[data-action="set-project-status"]')) {
+      var p = Store.project(el.getAttribute('data-id'));
+      if (p) { p.status = el.value; Store.save(); toast('项目状态已更新'); render(); }
+      return;
+    }
+    if (el.id === 'hide-assist') { ui.hideAssist = el.checked; render(); return; }
+    if (el.id === 'select-all-tasks') {
+      var tasks = Store.tasksOfProject(ui.projectId);
+      if (el.checked) tasks.forEach(function (t) { ui.selected[t.id] = true; });
+      else clearSelection();
+      render();
+      return;
+    }
+    if (el.matches('.row-check')) {
+      if (el.checked) ui.selected[el.getAttribute('data-check-id')] = true;
+      else delete ui.selected[el.getAttribute('data-check-id')];
+      render();
+      return;
+    }
+    if (el.matches('[data-bulk]')) {
+      var field = el.getAttribute('data-bulk');
+      if (!el.value) return;
+      selectedIds().forEach(function (tid) {
+        var task = Store.task(tid);
+        if (!task) return;
+        if (field === 'quad') setQuadrant(task, el.value);
+        else if (field === 'prio') task.priority = Number(el.value) || 3;
+        else if (field === 'status') setStatus(task, el.value);
+        else if (field === 'resp') task.monkey = el.value;
+      });
+      Store.save();
+      clearSelection();
+      toast('已批量更新');
+      render();
+      return;
+    }
+    if (el.matches('[data-quick-project]')) {
+      quick().projectId = el.value;
+      Store.save();
+      return;
+    }
+  }
+
+  var composing = false;
+  function onDocInput(e) {
+    if (e.target.id === 'project-search') {
+      ui.projectQuery = e.target.value;
+      if (!composing) render({ focus: '#project-search' });
+    }
+  }
+
+  function onCompositionStart() { composing = true; }
+  function onCompositionEnd(e) {
+    composing = false;
+    if (e.target && e.target.id === 'project-search') render({ focus: '#project-search' });
+  }
+
+  function onKeydown(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.target && e.target.classList && e.target.classList.contains('qa-input') && e.key === 'Enter') {
+      e.preventDefault();
+      handleQuickAdd(e.target);
+      return;
+    }
+    if (e.key === 'Escape') {
+      if ($$('[data-popover]').length) { closePopover(); return; }
+      if (modalRoot.innerHTML) { closeModal(); return; }
+      if (ui.drawerTask || ui.drawerProject) { closeDrawer(); return; }
+    }
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
+    if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault();
+      openQuickCapture('inbox');
+      return;
+    }
+    if (e.key === '/' && currentRoute() === 'projects') {
+      e.preventDefault();
+      var search = $('#project-search');
+      if (search) search.focus();
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 启动
+   * ------------------------------------------------------------------ */
+  async function init() {
+    try {
+      await Store.load();
+    } catch (err) {
+      showLoadError(err);
+      return;
+    }
+    if (!location.hash) history.replaceState(null, '', '#/today');
+    $$('[data-icon]').forEach(function (el) { el.innerHTML = icon(el.getAttribute('data-icon')); });
+    var resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) resetBtn.addEventListener('click', confirmReset);
+    var fab = document.getElementById('fab-capture');
+    if (fab) fab.addEventListener('click', function () { openQuickCapture('inbox'); });
+    var importInput = document.getElementById('gtd-import-file');
+    if (importInput) {
+      importInput.addEventListener('change', async function () {
+        var file = this.files && this.files[0];
+        if (!file) return;
+        try {
+          var parsed = JSON.parse(await file.text());
+          confirmDialog('导入备份？', '当前数据会被备份文件覆盖。', '确认导入', async function () {
+            try {
+              var state = await window.GTD_API.importState(parsed);
+              Store.data = state;
+              Store.ensureSettings();
+              ui.date = todayStr();
+              ui.projectId = 'inbox';
+              clearSelection();
+              closeModal();
+              closeDrawer();
+              render();
+              setSync('saved');
+              toast('备份已导入');
+            } catch (err) {
+              toast('导入失败：' + (err && err.message ? err.message : err));
+            }
+          });
+        } catch (err) {
+          toast('导入失败：备份文件不是有效 JSON');
+        }
+      });
+    }
+
+    window.addEventListener('hashchange', function () {
+      closePopover();
+      closeModal();
+      closeDrawer();
+      clearSelection();
+      render();
+    });
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('change', onDocChange);
+    document.addEventListener('input', onDocInput);
+    document.addEventListener('compositionstart', onCompositionStart);
+    document.addEventListener('compositionend', onCompositionEnd);
+    document.addEventListener('keydown', onKeydown);
+    document.addEventListener('mouseover', onTipOver);
+    document.addEventListener('mouseout', onTipOut);
+    document.addEventListener('focusin', onTipFocus);
+    document.addEventListener('focusout', hideTip);
+    window.addEventListener('scroll', hideTip, true);
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', onDragLeave);
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', cleanupDrag);
+    window.addEventListener('pagehide', function () {
+      if (window.GTD_API && (Store._saving || Store._dirty)) window.GTD_API.beacon(Store.data);
+    });
+
+    render();
+    setSync('saved');
+  }
+
+  init();
+})();

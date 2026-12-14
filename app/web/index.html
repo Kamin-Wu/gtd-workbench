@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTD 工作台</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">GTD</div>
+      <div class="brand-text">
+        <strong>工作台</strong>
+        <span>本地版 v0.1</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <a class="nav-item" href="#/today" data-nav="today" data-drop="today" data-tip="今日工作台（拖拽任务到这里可加入今日）">
+        <span class="nav-ico" data-icon="calendar"></span>
+        <span class="nav-label">今日工作台</span>
+        <span class="nav-count" id="count-today"></span>
+      </a>
+      <a class="nav-item" href="#/inbox" data-nav="inbox">
+        <span class="nav-ico" data-icon="inbox"></span>
+        <span class="nav-label">工作收集箱</span>
+        <span class="nav-count" id="count-inbox"></span>
+      </a>
+      <a class="nav-item" href="#/projects" data-nav="projects">
+        <span class="nav-ico" data-icon="folder"></span>
+        <span class="nav-label">项目 · 工作池</span>
+        <span class="nav-count" id="count-pool"></span>
+      </a>
+      <a class="nav-item" href="#/matrix" data-nav="matrix">
+        <span class="nav-ico" data-icon="grid"></span>
+        <span class="nav-label">四象限</span>
+      </a>
+      <a class="nav-item" href="#/review" data-nav="review">
+        <span class="nav-ico" data-icon="chart"></span>
+        <span class="nav-label">复盘</span>
+      </a>
+      <a class="nav-item" href="#/about" data-nav="about">
+        <span class="nav-ico" data-icon="help"></span>
+        <span class="nav-label">帮助与说明</span>
+      </a>
+    </nav>
+
+    <div class="side-capture">
+      <button type="button" class="side-capture-btn" data-action="new-inbox" data-tip="收集到工作收集箱（快捷键 N）">
+        <span class="sc-ico" data-icon="inbox"></span>
+        <span class="sc-label">收集一条</span>
+        <kbd class="sc-kbd">N</kbd>
+      </button>
+      <div class="sc-hint" id="side-inbox-hint"></div>
+    </div>
+
+    <div class="side-foot">
+      <div class="side-note">
+        <span class="dot-live"></span> 本地 SQLite · 自动保存
+      </div>
+      <div class="sync-status" id="sync-status" data-state="saved">已保存</div>
+      <button class="link-btn" id="btn-reset" type="button">数据管理</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div id="view" class="view"></div>
+  </main>
+</div>
+
+<button class="fab" id="fab-capture" type="button" data-tip="收集到工作收集箱（快捷键 N）" aria-label="收集一条">
+  <span data-icon="inbox"></span><span class="fab-label">收集一条</span><span class="fab-count" id="fab-count"></span>
+</button>
+
+<input type="file" id="gtd-import-file" accept="application/json,.json" hidden>
+<div id="drawer-root"></div>
+<div id="modal-root"></div>
+<div id="toast-root" class="toast-root"></div>
+
+<script src="assets/api.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

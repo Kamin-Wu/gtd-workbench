@@ -1,6 +1,7 @@
 # Demo 验收清单与待确认问题
 
-> Demo 地址：<http://127.0.0.1:5180>（本地静态服务，见仓库 README）
+> 2026-12-15 更新：一期 macOS 本地版已按本清单实现，运行方式见根 README（`app/scripts/dev.sh` / `dist/GTD Workbench.app`）。
+> 本文档保留为设计与验收基线；下面的 Demo 地址指 `demo/` 交互原型。
 > 这是交互原型，不是最终桌面应用；数据保存在浏览器 localStorage，可随时重置。
 
 ## 1. 5 分钟体验路径（按你的 4 个场景）

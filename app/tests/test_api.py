@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gtd_app.api import create_app
+from gtd_app.seed import demo_state, empty_state
+
+
+def test_health(client: TestClient) -> None:
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+
+def test_empty_state_has_inbox_project(client: TestClient) -> None:
+    res = client.get("/api/state")
+    assert res.status_code == 200
+    state = res.json()
+    assert state["projects"][0]["id"] == "inbox"
+    assert state["tasks"] == []
+    assert state["inboxItems"] == []
+
+
+def test_demo_reset_and_persistence(data_dir: Path) -> None:
+    client = TestClient(create_app(token=None, data_dir=data_dir))
+    res = client.post("/api/reset", json={"mode": "demo"})
+    assert res.status_code == 200
+    state = res.json()
+    assert len(state["projects"]) > 1
+    assert len(state["tasks"]) > 0
+    assert len(state["days"]) > 0
+
+    # A new app instance reading the same SQLite file sees the same data.
+    client2 = TestClient(create_app(token=None, data_dir=data_dir))
+    again = client2.get("/api/state").json()
+    assert len(again["tasks"]) == len(state["tasks"])
+    assert again["projects"][0]["id"] == "inbox"
+
+
+def test_save_and_reload(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-test",
+            "projectId": "inbox",
+            "title": "写一个测试任务",
+            "notes": "进展：刚创建",
+            "importance": "important",
+            "urgency": "urgent",
+            "priority": 1,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+            "plannedStart": "",
+            "plannedEnd": "",
+            "actualStart": None,
+            "actualEnd": None,
+            "totalMinutes": 0,
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    reloaded = client.get("/api/state").json()
+    assert reloaded["tasks"][0]["title"] == "写一个测试任务"
+
+
+def test_validation_rejects_missing_project(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-bad",
+            "projectId": "missing-project",
+            "title": "bad",
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 422
+
+
+def test_export_and_import(client: TestClient) -> None:
+    client.post("/api/reset", json={"mode": "demo"})
+    export = client.get("/api/export")
+    assert export.status_code == 200
+    assert "attachment" in export.headers["content-disposition"]
+    payload = export.json()
+    assert payload["version"] == 3
+
+    client.post("/api/reset", json={"mode": "empty"})
+    assert client.get("/api/state").json()["tasks"] == []
+    res = client.post("/api/import", json=payload)
+    assert res.status_code == 200
+    assert len(client.get("/api/state").json()["tasks"]) == len(payload["tasks"])
+
+
+def test_token_guard(data_dir: Path) -> None:
+    client = TestClient(create_app(token="secret", data_dir=data_dir))
+    assert client.get("/api/state").status_code == 401
+    assert client.get("/api/state", headers={"X-GTD-Token": "secret"}).status_code == 200
+    assert client.get("/api/state?token=secret").status_code == 200
+
+
+def test_empty_and_demo_seed_models() -> None:
+    assert empty_state().projects[0].inbox is True
+    demo = demo_state()
+    assert any(p.inbox for p in demo.projects)
+    assert len(demo.tasks) > 0
+
+
+def test_planning_state_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["days"] = {
+        "2026-12-15": {
+            "planningClosedAt": "2026-12-15 09:40",
+            "items": [],
+        }
+    }
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    reloaded = client.get("/api/state").json()
+    assert reloaded["days"]["2026-12-15"]["planningClosedAt"] == "2026-12-15 09:40"
+
+
+def test_demo_planning_state(client: TestClient) -> None:
+    client.post("/api/reset", json={"mode": "demo"})
+    state = client.get("/api/state").json()
+    closed = [d for d, plan in state["days"].items() if plan.get("planningClosedAt")]
+    assert closed, "demo seed should include at least one closed planning day"

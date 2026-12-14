@@ -13,15 +13,20 @@
       <div class="brand-mark">GTD</div>
       <div class="brand-text">
         <strong>工作台</strong>
-        <span>交互原型 v0.2</span>
+        <span>交互原型 v0.3</span>
       </div>
     </div>
 
     <nav class="nav">
-      <a class="nav-item" href="#/today" data-nav="today">
+      <a class="nav-item" href="#/today" data-nav="today" data-drop="today" data-tip="今日工作台（拖拽任务到这里可加入今日）">
         <span class="nav-ico" data-icon="calendar"></span>
         <span class="nav-label">今日工作台</span>
         <span class="nav-count" id="count-today"></span>
+      </a>
+      <a class="nav-item" href="#/inbox" data-nav="inbox">
+        <span class="nav-ico" data-icon="inbox"></span>
+        <span class="nav-label">工作收集箱</span>
+        <span class="nav-count" id="count-inbox"></span>
       </a>
       <a class="nav-item" href="#/projects" data-nav="projects">
         <span class="nav-ico" data-icon="folder"></span>
@@ -55,7 +60,7 @@
   </main>
 </div>
 
-<button class="fab" id="fab-capture" type="button" title="快速收集（快捷键 N）">
+<button class="fab" id="fab-capture" type="button" data-tip="快速收集（快捷键 N）" aria-label="快速收集">
   <span data-icon="bolt"></span><span class="fab-label">收集</span>
 </button>
 

@@ -167,6 +167,7 @@
       this.save();
     },
     ensureSettings: function () {
+      if (!Array.isArray(this.data.inboxItems)) this.data.inboxItems = [];
       if (!this.data.settings) this.data.settings = {};
       if (!this.data.settings.quick) {
         this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine' };
@@ -273,7 +274,7 @@
   }
   function respTag(monkey) {
     var r = RESP_INFO[monkey] || RESP_INFO.mine;
-    return '<span class="resp-badge resp-' + r.cls + '" title="' + esc(r.desc) + '">' + r.label + '</span>';
+    return '<span class="resp-badge resp-' + r.cls + '" data-tip="' + esc(r.desc) + '">' + r.label + '</span>';
   }
   function statusChip(status) {
     return '<span class="status-chip st-' + status + '">' + STATUS[status].label + '</span>';
@@ -309,7 +310,7 @@
   }
   function projectLink(project) {
     if (!project) return '';
-    return '<button type="button" class="proj-link" data-action="goto-project" data-id="' + project.id + '" title="' + esc(project.title) + '">' +
+    return '<button type="button" class="proj-link" data-action="goto-project" data-id="' + project.id + '" data-tip="' + esc(project.title) + '">' +
       (project.inbox ? icon('inbox') : icon('folder')) + '<span>' + esc(project.short) + '</span></button>';
   }
   function projectOptions(selectedId) {
@@ -322,13 +323,13 @@
     }).join('');
   }
   function quickChip(field, label, cls) {
-    return '<button type="button" class="chip-btn ' + cls + '" data-action="cycle-quick" data-field="' + field + '" title="点击切换，下一条新任务沿用">' + label + '</button>';
+    return '<button type="button" class="chip-btn ' + cls + '" data-action="cycle-quick" data-field="' + field + '" data-tip="点击切换，下一条新任务沿用">' + label + '</button>';
   }
   function quickBar(ctx) {
     var q = quick();
     var project = Store.project(q.projectId) || Store.project('inbox');
     var projectControl = ctx.scope === 'project'
-      ? '<span class="qa-project" title="' + esc(ctx.project.title) + '">' + icon('folder') + esc(ctx.project.short) + '</span>'
+      ? '<span class="qa-project" data-tip="' + esc(ctx.project.title) + '">' + icon('folder') + esc(ctx.project.short) + '</span>'
       : '<select class="select-compact" data-quick-project aria-label="归属项目">' + projectOptions(q.projectId) + '</select>';
     var inputId = ctx.scope === 'today' ? 'today-quick-input' : 'project-quick-input';
     var placeholder = ctx.scope === 'today'
@@ -405,7 +406,7 @@
   function currentRoute() {
     var h = location.hash.replace(/^#\/?/, '');
     if (h === 'pool') return 'projects';
-    return ['today', 'projects', 'matrix', 'review', 'about'].indexOf(h) !== -1 ? h : 'today';
+    return ['today', 'inbox', 'projects', 'matrix', 'review', 'about'].indexOf(h) !== -1 ? h : 'today';
   }
 
   function updateSidebar() {
@@ -413,18 +414,22 @@
     $$('.nav-item').forEach(function (a) {
       a.classList.toggle('active', a.dataset.nav === route);
     });
-    var tcount = Store.tasksOfDay(ui.date).length;
+    var tcount = Store.tasksOfDay(ui.date).filter(function (e) { return !e.item.removed; }).length;
     var pcount = Store.data.projects.filter(function (p) { return !p.inbox && projectIsActive(p); }).length;
-    var c1 = $('#count-today'), c2 = $('#count-pool');
+    var icount = (Store.data.inboxItems || []).length;
+    var c0 = $('#count-inbox'), c1 = $('#count-today'), c2 = $('#count-pool');
+    if (c0) c0.textContent = icount ? String(icount) : '';
     if (c1) c1.textContent = tcount ? String(tcount) : '';
     if (c2) c2.textContent = pcount ? String(pcount) : '';
   }
 
   function render(opts) {
     opts = opts || {};
+    hideTip();
     var route = currentRoute();
     var view = $('#view');
-    if (route === 'projects') view.innerHTML = viewProjects();
+    if (route === 'inbox') view.innerHTML = viewInbox();
+    else if (route === 'projects') view.innerHTML = viewProjects();
     else if (route === 'matrix') view.innerHTML = viewMatrix();
     else if (route === 'review') view.innerHTML = viewReview();
     else if (route === 'about') view.innerHTML = viewAbout();
@@ -468,8 +473,8 @@
 
     var hint = (!ui.hintClosed && isToday) ? (
       '<div class="hint">' + icon('info') +
-      '<div><b>v0.2 已支持项目和快速录入：</b>按 <b>N</b> 或下方输入框连续录入，属性（四象限 / 优先级 / 责任）沿用上一条并可在表格里直接改；每天早上从「项目」里挑任务加入今天，下班点「日终复盘」结转未完成项。</div>' +
-      '<button type="button" class="btn btn-icon btn-ghost hint-close" data-action="dismiss-hint" title="知道了">' + icon('x') + '</button></div>'
+      '<div><b>v0.3 已支持收集箱与拖拽：</b>按 <b>N</b> 先收集到「工作收集箱」，固定时间澄清；也可以从项目直接拖任务到左侧「今日工作台」。表格里的图标按钮悬停可看功能。</div>' +
+      '<button type="button" class="btn btn-icon btn-ghost hint-close" data-action="dismiss-hint" data-tip="知道了">' + icon('x') + '</button></div>'
     ) : '';
 
     var rows = sorted.map(todayRow).join('');
@@ -482,9 +487,9 @@
         '</div>' +
         '<div class="page-actions">' +
           '<div class="date-nav">' +
-            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="-1" title="前一天">' + icon('chevron-left') + '</button>' +
+            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="-1" data-tip="前一天">' + icon('chevron-left') + '</button>' +
             '<button type="button" class="btn btn-sm" data-action="go-today"' + (isToday ? ' disabled' : '') + '>回到今天</button>' +
-            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="1" title="后一天">' + icon('chevron-right') + '</button>' +
+            '<button type="button" class="btn btn-icon" data-action="shift-day" data-delta="1" data-tip="后一天">' + icon('chevron-right') + '</button>' +
           '</div>' +
           '<button type="button" class="btn" data-action="end-day">' + icon('moon') + ' 日终复盘</button>' +
           '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
@@ -510,7 +515,7 @@
       '</div>' +
       hint +
       quickBar({ scope: 'today' }) +
-      '<div class="card table-card" style="margin-top:14px">' +
+      '<div class="card table-card" style="margin-top:14px" data-drop="today">' +
         '<div class="table-scroll"><table class="grid">' +
           '<thead><tr>' +
             '<th>工作项</th><th style="width:106px">项目</th><th style="width:108px">责任</th>' +
@@ -553,15 +558,15 @@
     var done = isDone(t);
     var actions;
     if (done) {
-      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" title="重新打开">' + icon('rotate') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" title="详情">' + icon('arrow-right') + '</button>';
+      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>';
     } else {
-      actions = '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" title="标记完成">' + icon('check') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" title="详情">' + icon('arrow-right') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="return-to-pool" data-id="' + t.id + '" data-date="' + ui.date + '" title="未完成，回归工作池">' + icon('corner-down-left') + '</button>';
+      actions = '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="return-to-pool" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="未完成，回归工作池">' + icon('corner-down-left') + '</button>';
     }
     return '<tr class="' + (done ? 'row-done' : '') + '">' +
-      '<td class="cell-task"><div class="task-main" data-action="open-task" data-id="' + t.id + '">' +
+      '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' + sourceBadge(entry.item.source) +
           (entry.item.carried ? '<span class="badge badge-soft">顺延</span>' : '') +
@@ -580,7 +585,7 @@
   function timeBtn(task, item) {
     var txt = minutesText(item.minutes);
     return '<button type="button" class="time-btn' + (item.minutes ? '' : ' is-zero') + '" data-action="log-time" ' +
-      'data-id="' + task.id + '" data-date="' + ui.date + '" title="记录耗时">' +
+      'data-id="' + task.id + '" data-date="' + ui.date + '" data-tip="记录耗时">' +
       icon('clock') + '<span>' + (txt || '记录') + '</span></button>';
   }
 
@@ -601,10 +606,7 @@
     projects.sort(function (a, b) {
       if (a.inbox) return -1;
       if (b.inbox) return 1;
-      var aa = projectIsActive(a) ? 0 : 1;
-      var bb = projectIsActive(b) ? 0 : 1;
-      if (aa !== bb) return aa - bb;
-      return String(b.createdAt).localeCompare(String(a.createdAt));
+      return 0;
     });
 
     var project = Store.project(ui.projectId) || Store.project('inbox');
@@ -618,7 +620,9 @@
     });
     var allSelected = tasks.length > 0 && tasks.every(function (t) { return ui.selected[t.id]; });
     var rows = tasks.map(projectTaskRow).join('');
-    var body = rows || '<tr><td colspan="8">' + empty('这个项目还没有行动项，在下面快速录入第一条', 'folder') + '</td></tr>';
+    var body = rows || '<tr><td colspan="8"><div class="empty">' + icon('folder') +
+      '<p>这个项目还没有行动项，可以直接新建，或在下面快速录入</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="new-project-task" data-project="' + project.id + '">新建行动项</button></div></td></tr>';
 
     var statusControl = project.inbox ? '<span class="badge badge-soft">空项目</span>' :
       '<select class="select-compact project-status" data-action="set-project-status" data-id="' + project.id + '">' +
@@ -654,15 +658,16 @@
               '</div>' +
             '</div>' +
             '<div class="pp-actions">' + statusControl +
-              '<button type="button" class="btn btn-sm" data-action="open-project" data-id="' + project.id + '">' + icon('edit') + ' 编辑</button>' +
+              '<button type="button" class="btn btn-sm btn-primary" data-action="new-project-task" data-project="' + project.id + '" data-tip="在本项目下新建行动项">' + icon('plus') + ' 行动项</button>' +
+              '<button type="button" class="btn btn-sm" data-action="open-project" data-id="' + project.id + '" data-tip="编辑项目进展与日期">' + icon('edit') + ' 编辑</button>' +
             '</div>' +
           '</div>' +
-          '<div class="project-notes" data-action="open-project" data-id="' + project.id + '" title="点击编辑进展">' +
+          '<div class="project-notes" data-action="open-project" data-id="' + project.id + '" data-tip="编辑项目进展">' +
             (project.notes ? esc(project.notes) : '<span class="muted">暂无进展记录，点击补充</span>') +
           '</div>' +
           '<div class="pp-toolbar">' +
             '<button type="button" class="btn btn-sm" data-action="pick-pool" data-project="' + project.id + '">' + icon('calendar-plus') + ' 从本项目加入今日</button>' +
-            '<span class="muted">勾选任务可批量设置属性 / 加入今日</span>' +
+            '<span class="muted">勾选可批量设置 / 加入今日；拖拽任务到左侧「今日工作台」可加入今天，拖到其他项目可移动</span>' +
             '<span class="spacer"></span>' +
             '<span class="muted">共 ' + tasks.length + ' 条行动项</span>' +
           '</div>' +
@@ -670,7 +675,7 @@
           quickBar({ scope: 'project', project: project }) +
           '<div class="table-scroll" style="margin-top:10px"><table class="grid">' +
             '<thead><tr>' +
-              '<th style="width:38px"><input type="checkbox" id="select-all-tasks"' + (allSelected ? ' checked' : '') + ' aria-label="全选"></th>' +
+              '<th style="width:38px"><input type="checkbox" id="select-all-tasks"' + (allSelected ? ' checked' : '') + ' aria-label="全选" data-tip="全选 / 取消全选"></th>' +
               '<th>行动项</th><th style="width:96px">责任</th><th style="width:108px">四象限</th>' +
               '<th style="width:70px">优先级</th><th style="width:102px">状态</th><th style="width:68px"></th>' +
             '</tr></thead>' +
@@ -682,9 +687,10 @@
 
   function projectItem(p) {
     var st = Store.projectStats(p.id);
-    return '<button type="button" class="project-item' + (p.id === ui.projectId ? ' active' : '') + (p.inbox ? ' inbox' : '') + '" data-action="select-project" data-id="' + p.id + '">' +
+    return '<button type="button" class="project-item' + (p.id === ui.projectId ? ' active' : '') + (p.inbox ? ' inbox' : '') + '"' +
+      ' draggable="true" data-drag-project="' + p.id + '" data-drop="project" data-project-id="' + p.id + '" data-action="select-project" data-id="' + p.id + '">' +
       '<div class="pi-top"><span class="pi-title">' + esc(p.short || p.title) + '</span>' +
-        (p.inbox ? '<span class="badge badge-soft">空项目</span>' : '<span class="pi-dot st-' + p.status + '" title="' + STATUS[p.status].label + '"></span>') +
+        (p.inbox ? '<span class="badge badge-soft">空项目</span>' : '<span class="pi-dot st-' + p.status + '" data-tip="项目状态：' + STATUS[p.status].label + '"></span>') +
       '</div>' +
       '<div class="pi-sub">' + esc(p.title) + '</div>' +
       '<div class="pi-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>' + (minutesText(st.minutes) || '0') + '</span>' +
@@ -698,14 +704,14 @@
     var selected = !!ui.selected[t.id];
     var actions;
     if (done) {
-      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" title="重新打开">' + icon('rotate') + '</button>';
+      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>';
     } else {
-      actions = '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" title="加入今日计划">' + icon('calendar-plus') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" title="标记完成">' + icon('check') + '</button>';
+      actions = '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日计划">' + icon('calendar-plus') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>';
     }
     return '<tr class="' + (done ? 'row-done' : '') + (selected ? ' is-selected' : '') + '">' +
       '<td class="cell-check"><input type="checkbox" class="row-check" data-check-id="' + t.id + '"' + (selected ? ' checked' : '') + ' aria-label="选择任务"></td>' +
-      '<td class="cell-task"><div class="task-main" data-action="open-task" data-id="' + t.id + '">' +
+      '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
@@ -741,6 +747,61 @@
 
   function inToday(taskId) {
     return Store.tasksOfDay(todayStr()).some(function (e) { return e.task.id === taskId; });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 页面：工作收集箱
+   * ------------------------------------------------------------------ */
+  function viewInbox() {
+    var items = (Store.data.inboxItems || []).slice().sort(function (a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+    var rows = items.map(inboxRow).join('');
+    var body = rows || '<tr><td colspan="3"><div class="empty">' + icon('inbox') +
+      '<p>收集箱空了。新的输入可以按 <b>N</b> 或右下角「收集」随时丢进来</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="new-inbox">收集一条</button></div></td></tr>';
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>工作收集箱</h1>' +
+          '<p>所有临时输入先放这里，不必马上决定归属；固定时间统一澄清成任务或项目。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn btn-primary" data-action="new-inbox">' + icon('plus') + ' 收集一条</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card inbox-guide">' +
+        '<div class="ig-head">' + icon('filter') + '<b>澄清原则（GTD）</b>' +
+          '<span class="muted">收集箱不是待办清单。每天固定一个时间澄清，避免它变成第二个工作池。</span></div>' +
+        '<div class="ig-steps">' +
+          '<div><b>1</b><span>这是什么？</span></div>' +
+          '<div><b>2</b><span>需要行动吗？</span></div>' +
+          '<div><b>3</b><span>2 分钟能做完？直接做</span></div>' +
+          '<div><b>4</b><span>否则转为任务 / 项目</span></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card table-card">' +
+        '<div class="table-scroll"><table class="grid">' +
+          '<thead><tr><th>收集内容</th><th style="width:132px">收集时间</th><th style="width:150px"></th></tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+        '</table></div>' +
+        (items.length ? '<div class="table-foot"><span>共 ' + items.length + ' 条待澄清</span><span>建议每天固定一个时间集中澄清</span></div>' : '') +
+      '</div>';
+  }
+
+  function inboxRow(item) {
+    return '<tr>' +
+      '<td class="cell-task"><div class="task-main" style="cursor:default">' +
+        '<div class="task-title">' + esc(item.title) + '</div>' +
+        '<div class="task-meta">' + (item.notes ? '<span class="task-note">' + esc(firstLine(item.notes)) + '</span>' : '<span class="muted">无备注</span>') + '</div>' +
+      '</div></td>' +
+      '<td class="cell-date">' + esc(item.createdAt) + '</td>' +
+      '<td class="cell-actions">' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-clarify" data-id="' + item.id + '" data-tip="澄清为任务">' + icon('arrow-right') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-project" data-id="' + item.id + '" data-tip="转为项目">' + icon('folder-plus') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-edit" data-id="' + item.id + '" data-tip="编辑">' + icon('edit') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="inbox-delete" data-id="' + item.id + '" data-tip="删除收集项">' + icon('x') + '</button>' +
+      '</td>' +
+    '</tr>';
   }
 
   /* ------------------------------------------------------------------ *
@@ -902,6 +963,7 @@
           '<div class="hero-big"><b>' + unfinished.length + '</b><span>项待收尾 / 共 ' + entries.length + ' 项</span></div>' +
           '<div class="kv" style="margin-top:12px"><span class="k">阻塞</span><span class="v">' + blocked.length + ' 项</span></div>' +
           '<div class="kv"><span class="k">跟进 / 协助</span><span class="v">' + followup.length + ' / ' + assistTasks.length + ' 项</span></div>' +
+          '<div class="kv"><span class="k">收集箱</span><span class="v">' + (Store.data.inboxItems || []).length + ' 项待澄清</span></div>' +
           '<button type="button" class="btn btn-sm" data-action="end-day" style="margin-top:6px">' + icon('moon') + ' 处理未完成项</button>' +
         '</div>' +
       '</div>' +
@@ -963,6 +1025,9 @@
     ['耗时', '手动 +15/30 分钟够用，还是需要开始/暂停计时器？', '默认：手动。'],
     ['历史数据', '正式版导入 Excel 时，需要连项目、行动项、历史计划一起导吗？Demo 的批量粘贴够不够？', '默认：需要结构化导入。'],
     ['数据、同步与提醒', '本地文件 + JSON 备份够吗？以后要不要 iCloud 同步？一期要不要 Mac 通知？', '默认：本地 + 备份，不做同步和提醒。'],
+    ['收集箱澄清', '收集箱目前需要手动澄清。要不要加固定时间提醒（例如每天 17:30 提醒「还有 N 条待澄清」）？', '默认：手动，不提醒。'],
+    ['拖拽范围', '现在支持任务拖到今日 / 其他项目、项目拖拽排序。还需要任务在项目内手动排序、或拖到未来某一天吗？', '默认：当前范围。'],
+    ['悬停提示', '图标按钮已加中文提示。还有哪些按钮或字段需要更明确的文案 / 说明？', '默认：图标按钮 + 关键字段都加。'],
     ['视觉密度', '现在的表格 + 行内下拉 + 快速录入栏顺手吗？需要更接近 Excel 的高密度吗？', '默认：保持当前密度。']
   ];
 
@@ -974,13 +1039,17 @@
       ['快速复制一排属性再微调', '快速录入：回车连续创建，属性沿用上一条；表格内下拉直接改四象限/优先级/责任/状态；支持批量勾选设置'],
       ['录入自动带当前日期', '创建日期自动取今天；计划开始 / 截止可选填'],
       ['早上从工作池挑任务加入今天', '「从本项目加入今日」或「从项目添加」弹层多选；加入时按当前模式标记计划内/计划外'],
-      ['工作中随时插入新工作', '全局「收集」（快捷键 N / 右下角按钮）：可只进工作池，也可加入今日记为「当天插入」'],
+      ['工作中随时插入新工作', '全局「收集」（快捷键 N / 右下角按钮）：可先入收集箱，也可直接加入今日（当天插入）或工作池'],
       ['今天做不完的任务', '行内「未完成，回归工作池」；日终复盘里也可逐项选择顺延 / 回归 / 保留'],
       ['每天待办保留、可回溯昨天', '每天的计划独立保存；今日页有「今天/昨天/前天」快捷切换，离开计划的操作也留痕'],
       ['来源记录计划被打断的程度', '三种来源：工作池·计划内 / 工作池·计划外 / 当天插入；复盘统计计划外占比'],
       ['状态全局唯一、联动', '任务只有一个状态，今日/项目/四象限/复盘同步更新'],
       ['项目耗时 = 任务耗时之和', '项目列表、项目详情与复盘自动汇总任务累计耗时'],
-      ['项目、任务都有进展文本框', '项目有「项目进展」，任务有「进展 & 下一步」']
+      ['项目、任务都有进展文本框', '项目有「项目进展」，任务有「进展 & 下一步」'],
+      ['操作按钮看不出功能', '所有图标按钮加中文悬停提示（完成 / 详情 / 回归 / 加入今日 / 删除等），关键字段也有提示'],
+      ['项目下没有新建任务入口', '项目页右上角新增「+ 行动项」按钮、空项目有新建按钮，快速录入栏继续保留'],
+      ['需要一个 GTD 收集箱', '侧边栏「工作收集箱」：先收集不判断归属，固定时间澄清为任务 / 项目；FAB、N 默认入箱'],
+      ['任务、项目可以拖拽', '任务拖到「今日工作台」= 加入今天；拖到其他项目 = 移动；拖拽项目 = 调整顺序']
     ];
 
     var sources = [
@@ -991,7 +1060,7 @@
 
     return '<div class="about">' +
       '<div class="page-head">' +
-        '<div class="page-title"><h1>演示说明 · v0.2</h1><p>按你的 10 条反馈 + 4 个使用场景升级：项目 → 行动项、责任标记、快速录入、三种来源、回归工作池。</p></div>' +
+        '<div class="page-title"><h1>演示说明 · v0.3</h1><p>在 v0.2 基础上补充：工作收集箱、项目下新建行动项、悬停提示、拖拽加入今日 / 移动项目 / 项目排序。</p></div>' +
         '<div class="page-actions">' +
           '<button type="button" class="btn" data-action="copy-questions">' + icon('clipboard') + ' 复制待确认清单</button>' +
           '<button type="button" class="btn btn-primary" data-action="go-today">回到今日</button>' +
@@ -999,7 +1068,7 @@
       '</div>' +
 
       '<div class="card"><h2 style="margin:0 0 8px">这次按反馈改了什么</h2>' +
-        '<table class="table-simple"><thead><tr><th style="width:38%">你的反馈</th><th>v0.2 的做法</th></tr></thead><tbody>' +
+        '<table class="table-simple"><thead><tr><th style="width:38%">你的反馈</th><th>v0.3 的做法</th></tr></thead><tbody>' +
         mapping.map(function (row) { return '<tr><td>' + row[0] + '</td><td>' + row[1] + '</td></tr>'; }).join('') +
         '</tbody></table>' +
         '<p class="muted" style="font-size:12px;margin:6px 0 0">仍是交互原型：数据在浏览器本地，可点左下角重置。</p>' +
@@ -1009,13 +1078,13 @@
       '<div class="journey">' +
         '<div class="card light"><p><b>场景 1 · 早间收集与计划</b></p><ol>' +
           '<li>打开邮箱 / IM 处理消息，2 分钟内能完成的直接处理</li>' +
-          '<li>不能马上处理的，按 <code>N</code> 或右下角「收集」记进工作池</li>' +
-          '<li>需要多步的，在项目页建成项目并拆行动项</li>' +
-          '<li>从项目里挑今天要做的，加入今日（记为计划内）</li>' +
+          '<li>不能马上处理的，按 <code>N</code> 或右下角「收集」先记进工作收集箱</li>' +
+          '<li>固定时间澄清收集箱：2 分钟能做完直接做，否则转为任务 / 项目</li>' +
+          '<li>需要多步的，在项目页建成项目并拆行动项；从项目挑今天要做的加入今日（计划内）</li>' +
           '<li>点「完成计划，开始工作」，进入执行</li>' +
         '</ol></div>' +
         '<div class="card light"><p><b>场景 2 · 工作中插入</b></p><ol>' +
-          '<li>随时按 <code>N</code> 收集，选择「仅进工作池」或「加入今日」</li>' +
+          '<li>随时按 <code>N</code> 收集，选择「收集箱 / 加入今日 / 工作池」</li>' +
           '<li>加入今日的记为「当天插入」；从项目补进今日的记为计划外</li>' +
           '<li>项目页 / 今日页都有快速录入栏，回车连续录入</li>' +
           '<li>属性沿用上一条，表格里点一下就能微调</li>' +
@@ -1026,6 +1095,20 @@
           '<li>今日页可切到昨天 / 前天，看当时的计划与来源</li>' +
           '<li>复盘看计划外 + 插入占比，判断计划是否被打断</li>' +
         '</ol></div>' +
+      '</div>' +
+
+      '<h2>工作收集箱（GTD Inbox）</h2>' +
+      '<div class="card light">' +
+        '<p><b>入口：</b>侧边栏「工作收集箱」；任何页面按 <code>N</code> 或右下角「收集」默认进入这里。</p>' +
+        '<p><b>流程：</b>先收集、不判断归属 → 固定时间澄清 → 2 分钟能做完就直接做，否则转为任务或项目。</p>' +
+        '<p><b>说明：</b>收集箱不是待办清单。今日页的「加入今日」、项目页的「行动项」仍然可以直接创建任务。</p>' +
+      '</div>' +
+
+      '<h2>拖拽与提示</h2>' +
+      '<div class="card light">' +
+        '<p><b>拖拽：</b>把项目里的任务拖到左侧「今日工作台」= 加入今天；拖到另一个项目 = 移动任务；拖拽项目 = 调整项目顺序。</p>' +
+        '<p><b>悬停提示：</b>图标操作按钮都有中文鼠标悬停提示，例如完成、详情、回归工作池、加入今日、删除。</p>' +
+        '<p><b>新建行动项：</b>项目页右上角「+ 行动项」，或用项目页的快速录入栏连续创建；空项目也有新建入口。</p>' +
       '</div>' +
 
       '<h2>来源（source）三态</h2>' +
@@ -1228,7 +1311,7 @@
           '<div class="drawer-head">' +
             '<div class="dh-body"><div class="dh-eyebrow">行动项 · ' + esc(project.title) + '</div>' +
               '<h2>' + esc(t.title) + '</h2></div>' +
-            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭">' + icon('x') + '</button>' +
+            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
           '</div>' +
           '<div class="drawer-body">' +
             '<div class="field"><label class="lbl" for="dt-title">工作项</label>' +
@@ -1350,7 +1433,7 @@
           '<div class="drawer-head">' +
             '<div class="dh-body"><div class="dh-eyebrow">' + (p.inbox ? '空项目' : '项目') + ' · 创建于 ' + p.createdAt + '</div>' +
               '<h2>' + esc(p.title) + '</h2></div>' +
-            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭">' + icon('x') + '</button>' +
+            '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
           '</div>' +
           '<div class="drawer-body">' +
             '<div class="field"><label class="lbl" for="dp-title">项目名称</label>' +
@@ -1409,7 +1492,7 @@
     pendingConfirm = onConfirm;
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>' + esc(title) + '</h2><p>' + esc(desc) + '</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body"><p class="muted" style="margin:0;font-size:12.5px">' + esc(desc) + '</p></div>' +
       '<div class="modal-foot"><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
@@ -1444,41 +1527,40 @@
   /* ------------------------------------------------------------------ *
    * 弹层：快速收集
    * ------------------------------------------------------------------ */
-  function openQuickCapture() {
+  function openQuickCapture(defaultDest) {
     var route = currentRoute();
+    var dest = defaultDest || (route === 'today' ? 'today' : route === 'projects' ? 'pool' : 'inbox');
     var defaultProject = route === 'projects' ? ui.projectId : (quick().projectId || 'inbox');
     if (!Store.project(defaultProject)) defaultProject = 'inbox';
-    var dest = route === 'today' ? 'today' : 'pool';
     var created = 0;
 
     var html = '<form id="quick-capture-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>快速收集</h2>' +
-        '<p>回车连续创建；默认属性沿用快速录入栏，之后可在表格里微调。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<p>先丢进来，稍后澄清；也可以直接加入今日或工作池。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
-        '<div class="field"><label class="lbl" for="qc-title">工作项</label>' +
-          '<input class="input" id="qc-title" name="title" placeholder="例如：回复业务方关于告警误报的邮件" required></div>' +
-        '<div class="field-row">' +
-          '<div class="field"><label class="lbl" for="qc-project">归属项目</label>' +
-            '<select class="select" id="qc-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
-          '<div class="field"><label class="lbl">生成后</label><div class="seg seg-wide">' +
-            '<label><input type="radio" name="dest" value="pool"' + (dest === 'pool' ? ' checked' : '') + '><span>仅进工作池</span></label>' +
-            '<label><input type="radio" name="dest" value="today"' + (dest === 'today' ? ' checked' : '') + '><span>加入今日</span></label>' +
-          '</div><p class="hintline">加入今日记为「当天插入」，不影响原有计划。</p></div>' +
-        '</div>' +
-        '<div class="field"><label class="lbl">默认属性 <span class="hintline">点击切换，下一条沿用</span></label>' +
+        '<div class="field"><label class="lbl" for="qc-title">内容</label>' +
+          '<input class="input" id="qc-title" name="title" placeholder="例如：回复财务关于 Q4 云资源分摊的邮件" required></div>' +
+        '<div class="field"><label class="lbl">放到哪里</label><div class="seg seg-wide qc-dest">' +
+          '<label><input type="radio" name="dest" value="inbox"' + (dest === 'inbox' ? ' checked' : '') + '><span>收集箱</span></label>' +
+          '<label><input type="radio" name="dest" value="today"' + (dest === 'today' ? ' checked' : '') + '><span>加入今日</span></label>' +
+          '<label><input type="radio" name="dest" value="pool"' + (dest === 'pool' ? ' checked' : '') + '><span>工作池</span></label>' +
+        '</div><p class="hintline" id="qc-dest-hint"></p></div>' +
+        '<div class="field" id="qc-project-wrap"><label class="lbl" for="qc-project">归属项目</label>' +
+          '<select class="select" id="qc-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
+        '<div class="field"><label class="lbl">默认属性 <span class="hintline">仅对任务生效，点击切换</span></label>' +
           '<div class="qc-chips">' +
-            '<button type="button" class="chip-btn q-' + quickQuad() + '" data-capture-chip="quad">' + QUAD_INFO[quickQuad()].label + '</button>' +
-            '<button type="button" class="chip-btn p-' + quick().priority + '" data-capture-chip="prio">优先级 ' + PRIORITY_LABEL[quick().priority] + '</button>' +
-            '<button type="button" class="chip-btn resp-' + RESP_INFO[quick().monkey].cls + '" data-capture-chip="resp">责任 ' + RESP_INFO[quick().monkey].short + '</button>' +
+            '<button type="button" class="chip-btn q-' + quickQuad() + '" data-capture-chip="quad" data-tip="切换四象限，下一条沿用">' + QUAD_INFO[quickQuad()].label + '</button>' +
+            '<button type="button" class="chip-btn p-' + quick().priority + '" data-capture-chip="prio" data-tip="切换优先级">优先级 ' + PRIORITY_LABEL[quick().priority] + '</button>' +
+            '<button type="button" class="chip-btn resp-' + RESP_INFO[quick().monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[quick().monkey].short + '</button>' +
           '</div></div>' +
-        '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充进展 / 下一步</button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充备注</button>' +
         '<div class="field" id="qc-notes-wrap" style="display:none;margin-top:10px">' +
-          '<textarea class="textarea" name="notes" placeholder="进展：&#10;下一步：" style="min-height:90px"></textarea></div>' +
+          '<textarea class="textarea" name="notes" placeholder="补充上下文，澄清时参考" style="min-height:90px"></textarea></div>' +
       '</div>' +
       '<div class="modal-foot"><span class="muted" id="qc-count">回车创建，Esc 完成</span><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">完成</button>' +
-        '<button type="submit" class="btn btn-primary">创建（回车）</button></div>' +
+        '<button type="submit" class="btn btn-primary" id="qc-submit">收集（回车）</button></div>' +
     '</form>';
 
     openModal(html, {
@@ -1487,6 +1569,21 @@
         var title = $('#qc-title', root);
         var projectSelect = $('#qc-project', root);
         var countEl = $('#qc-count', root);
+        var notesWrap = $('#qc-notes-wrap', root);
+
+        function currentDest() {
+          return (form.querySelector('input[name="dest"]:checked') || {}).value || 'inbox';
+        }
+        function syncDest() {
+          var d = currentDest();
+          $('#qc-project-wrap', root).style.display = d === 'inbox' ? 'none' : 'block';
+          $('#qc-dest-hint', root).textContent = d === 'inbox'
+            ? '先暂存，稍后在工作收集箱里统一澄清'
+            : d === 'today'
+              ? '直接创建任务并加入今日，记为「当天插入」'
+              : '创建任务放进工作池，之后可以安排到某一天';
+          $('#qc-submit', root).textContent = d === 'inbox' ? '收集（回车）' : '创建（回车）';
+        }
 
         function paintChips() {
           var chip = form.querySelector('[data-capture-chip="quad"]');
@@ -1500,6 +1597,9 @@
           chip.textContent = '责任 ' + RESP_INFO[quick().monkey].short;
         }
 
+        form.addEventListener('change', function (e) {
+          if (e.target.name === 'dest') syncDest();
+        });
         form.addEventListener('click', function (e) {
           var chip = e.target.closest('[data-capture-chip]');
           if (chip) {
@@ -1510,12 +1610,10 @@
           }
           var toggle = e.target.closest('[data-capture-notes="toggle"]');
           if (toggle) {
-            var wrap = $('#qc-notes-wrap', root);
-            wrap.style.display = wrap.style.display === 'none' ? 'block' : 'none';
-            if (wrap.style.display === 'block') wrap.querySelector('textarea').focus();
+            notesWrap.style.display = notesWrap.style.display === 'none' ? 'block' : 'none';
+            if (notesWrap.style.display === 'block') notesWrap.querySelector('textarea').focus();
           }
         });
-
         projectSelect.addEventListener('change', function () {
           quick().projectId = projectSelect.value;
           Store.save();
@@ -1525,22 +1623,274 @@
           e.preventDefault();
           var val = title.value.trim();
           if (!val) { title.focus(); return; }
-          var destVal = (form.querySelector('input[name="dest"]:checked') || {}).value || 'pool';
           var notesEl = form.querySelector('textarea[name="notes"]');
-          createQuickTask({
-            title: val,
-            projectId: projectSelect.value,
-            notes: notesEl ? notesEl.value.trim() : '',
-            addToday: destVal === 'today'
-          });
-          created += 1;
+          var notes = notesEl ? notesEl.value.trim() : '';
+          var d = currentDest();
+          if (d === 'inbox') {
+            Store.data.inboxItems.push({ id: uid('in'), title: val, notes: notes, createdAt: nowStamp() });
+            Store.save();
+            created += 1;
+            countEl.textContent = '已收集 ' + created + ' 条 · 继续录入';
+          } else {
+            createQuickTask({ title: val, projectId: projectSelect.value, notes: notes, addToday: d === 'today' });
+            created += 1;
+            countEl.textContent = '已创建 ' + created + ' 条 · 继续录入';
+          }
           title.value = '';
           if (notesEl) notesEl.value = '';
-          countEl.textContent = '已创建 ' + created + ' 条 · 继续录入';
           title.focus();
           render();
         });
+
+        syncDest();
         setTimeout(function () { title.focus(); }, 30);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 收集箱：澄清 / 编辑 / 转项目 / 删除
+   * ------------------------------------------------------------------ */
+  function findInboxItem(id) {
+    return (Store.data.inboxItems || []).filter(function (i) { return i.id === id; })[0] || null;
+  }
+  function removeInboxItem(id) {
+    Store.data.inboxItems = (Store.data.inboxItems || []).filter(function (i) { return i.id !== id; });
+  }
+
+  function openInboxClarify(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    var defaultProject = Store.project(ui.projectId) ? ui.projectId : 'inbox';
+    var q = quickQuad();
+
+    var html = '<form id="inbox-clarify-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>澄清为任务</h2>' +
+        '<p>收集于 ' + esc(item.createdAt) + '。确认下一步行动，再决定放到哪里。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="ci-title">工作项</label>' +
+          '<input class="input" id="ci-title" name="title" value="' + esc(item.title) + '" required></div>' +
+        '<div class="field"><label class="lbl" for="ci-notes">进展 & 下一步</label>' +
+          '<textarea class="textarea" id="ci-notes" name="notes" style="min-height:90px">' + esc(item.notes) + '</textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="ci-project">归属项目</label>' +
+            '<select class="select" id="ci-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
+          '<div class="field"><label class="lbl" for="ci-quad">四象限</label>' +
+            '<select class="select" id="ci-quad" name="quad">' +
+              ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+              }).join('') +
+            '</select></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+            [1, 2, 3].map(function (p) {
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+          '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
+            Object.keys(RESP_INFO).map(function (k) {
+              return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === quick().monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="ci-status">状态</label>' +
+            '<select class="select" id="ci-status" name="status">' +
+              STATUS_ORDER.map(function (st) { return '<option value="' + st + '">' + STATUS[st].label + '</option>'; }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">计划完成日期</label>' +
+            '<input class="input" type="date" name="plannedEnd"></div>' +
+        '</div>' +
+        '<label class="check-line"><input type="checkbox" name="addToday"> 同时加入今日计划（记为「当天插入」）</label>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">澄清后收集项会从收集箱移除</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">保存为任务</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#inbox-clarify-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('工作项不能为空'); return; }
+          var quad = fd.get('quad') || 'q2';
+          var task = newTaskRecord({
+            projectId: fd.get('projectId'),
+            title: title,
+            notes: String(fd.get('notes') || '').trim(),
+            importance: (quad === 'q1' || quad === 'q2') ? 'important' : 'normal',
+            urgency: (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal',
+            priority: Number(fd.get('priority')) || 3,
+            monkey: fd.get('monkey') || 'mine',
+            status: 'todo',
+            plannedEnd: fd.get('plannedEnd') || ''
+          });
+          Store.data.tasks.unshift(task);
+          if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
+          if (fd.get('addToday')) addTaskToDay(task.id, todayStr(), 'adhoc');
+          removeInboxItem(item.id);
+          Store.save();
+          closeModal();
+          render();
+          toast('已澄清为任务');
+        });
+        setTimeout(function () { $('#ci-title', root).focus(); }, 30);
+      }
+    });
+  }
+
+  function openInboxEdit(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    openModal(
+      '<form id="inbox-edit-form">' +
+        '<div class="modal-head"><div style="flex:1"><h2>编辑收集项</h2></div>' +
+          '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+        '<div class="modal-body">' +
+          '<div class="field"><label class="lbl">内容</label><input class="input" name="title" value="' + esc(item.title) + '" required></div>' +
+          '<div class="field"><label class="lbl">备注</label><textarea class="textarea" name="notes" style="min-height:100px">' + esc(item.notes) + '</textarea></div>' +
+        '</div>' +
+        '<div class="modal-foot"><span class="spacer"></span>' +
+          '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+          '<button type="submit" class="btn btn-primary">保存</button></div>' +
+      '</form>',
+      {
+        onMount: function (root) {
+          var form = $('#inbox-edit-form', root);
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var fd = new FormData(form);
+            var title = String(fd.get('title') || '').trim();
+            if (!title) return;
+            item.title = title;
+            item.notes = String(fd.get('notes') || '').trim();
+            Store.save();
+            closeModal();
+            render();
+            toast('已保存');
+          });
+        }
+      }
+    );
+  }
+
+  function convertInboxToProject(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    confirmDialog('把这件收集转为项目？',
+      '会创建同名项目，收集项移除；之后可以在项目下拆行动项。',
+      '转为项目', function () {
+        var p = {
+          id: uid('p'), short: item.title.slice(0, 12), title: item.title,
+          notes: item.notes || '', status: 'doing', createdAt: todayStr(),
+          plannedStart: '', plannedEnd: ''
+        };
+        Store.data.projects.push(p);
+        removeInboxItem(item.id);
+        Store.save();
+        ui.projectId = p.id;
+        clearSelection();
+        closeModal();
+        if (currentRoute() !== 'projects') location.hash = '#/projects';
+        else render();
+        toast('已转为项目，可以开始拆行动项');
+      });
+  }
+
+  function deleteInboxItem(id) {
+    var item = findInboxItem(id);
+    if (!item) return;
+    confirmDialog('删除这条收集？', '删除后不可恢复，建议先澄清为任务或项目。', '删除', function () {
+      removeInboxItem(id);
+      Store.save();
+      render();
+      toast('已删除');
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 项目下新建行动项
+   * ------------------------------------------------------------------ */
+  function openNewProjectTask(projectId) {
+    var project = Store.project(projectId) || Store.project('inbox');
+    var q = quickQuad();
+    var html = '<form id="new-project-task-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>新建行动项</h2>' +
+        '<p>添加到「' + esc(project.title) + '」。也可以直接用项目页的快速录入栏连续创建。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="np-task-title">工作项</label>' +
+          '<input class="input" id="np-task-title" name="title" placeholder="下一步具体做什么？" required></div>' +
+        '<div class="field"><label class="lbl" for="np-task-notes">进展 & 下一步</label>' +
+          '<textarea class="textarea" id="np-task-notes" name="notes" style="min-height:90px"></textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="np-task-quad">四象限</label>' +
+            '<select class="select" id="np-task-quad" name="quad">' +
+              ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                return '<option value="' + x + '"' + (x === q ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+              }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+            [1, 2, 3].map(function (p) {
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
+            Object.keys(RESP_INFO).map(function (k) {
+              return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === quick().monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+          '<div class="field"><label class="lbl" for="np-task-status">状态</label>' +
+            '<select class="select" id="np-task-status" name="status">' +
+              STATUS_ORDER.map(function (st) { return '<option value="' + st + '">' + STATUS[st].label + '</option>'; }).join('') +
+            '</select></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">计划开始日期</label><input class="input" type="date" name="plannedStart"></div>' +
+          '<div class="field"><label class="lbl">计划完成日期</label><input class="input" type="date" name="plannedEnd"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">创建后可在表格里直接微调</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">创建行动项</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#new-project-task-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('工作项不能为空'); return; }
+          var quad = fd.get('quad') || 'q2';
+          var task = newTaskRecord({
+            projectId: project.id,
+            title: title,
+            notes: String(fd.get('notes') || '').trim(),
+            importance: (quad === 'q1' || quad === 'q2') ? 'important' : 'normal',
+            urgency: (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal',
+            priority: Number(fd.get('priority')) || 3,
+            monkey: fd.get('monkey') || 'mine',
+            status: 'todo',
+            plannedStart: fd.get('plannedStart') || '',
+            plannedEnd: fd.get('plannedEnd') || ''
+          });
+          Store.data.tasks.unshift(task);
+          if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
+          Store.save();
+          closeModal();
+          render();
+          toast('行动项已创建');
+        });
+        setTimeout(function () { $('#np-task-title', root).focus(); }, 30);
       }
     });
   }
@@ -1552,7 +1902,7 @@
     var html = '<form id="new-project-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>新建项目</h2>' +
         '<p>需要多步处理的事情建为项目，再拆行动项；简单任务可直接放「独立任务」。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
         '<div class="field"><label class="lbl" for="np-title">项目名称</label>' +
           '<input class="input" id="np-title" name="title" placeholder="例如：过保信创替换｜Argus 深圳 PKS 集群替换" required></div>' +
@@ -1626,7 +1976,7 @@
         '<p>' + (plannedMode
           ? '当前是晨间计划：加入的任务会记为「工作池 · 计划内」。'
           : '今天已经开始工作：加入的任务会记为「工作池 · 计划外」，复盘时能看出计划被打断的情况。') + '</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
         '<div class="toolbar" style="margin-bottom:0">' +
           '<div class="search">' + icon('search') + '<input id="pick-search" type="search" placeholder="搜索任务 / 项目…"></div>' +
@@ -1731,7 +2081,7 @@
     var html = '<form id="paste-form">' +
       '<div class="modal-head"><div style="flex:1"><h2>批量粘贴</h2>' +
         '<p>从 Excel / 备忘录复制一列任务，一行一条；统一应用下面的属性，创建后可逐条微调。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
         '<div class="field-row">' +
           '<div class="field"><label class="lbl" for="paste-project">归属项目</label>' +
@@ -1856,7 +2206,7 @@
     var html = '<form id="endday-form">' +
       '<div class="modal-head"><div style="flex:1"><h2>日终复盘 · ' + fmtShort(date) + '</h2>' +
         '<p>还有 ' + unfinished.length + ' 项没完成，确认每一项的去向。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body"><div class="endday-list">' + rows + '</div>' +
         '<p class="muted" style="font-size:11.5px;margin:12px 0 0">「顺延」移动到 ' + fmtShort(next) + ' 的当日计划；「回归工作池」保留在项目中但离开今日计划。两种操作都会在当日记录里留痕，方便复盘。</p>' +
       '</div>' +
@@ -2018,7 +2368,7 @@
 
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>选择日期</h2><p>每天的计划与来源都会保留，可随时回看。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body"><div class="history-list">' + rows + '</div></div>' +
       '<div class="modal-foot"><span class="muted">保留最近 30 天有记录的日期</span><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
@@ -2052,10 +2402,183 @@
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>' + info.label + ' · ' + list.length + ' 项</h2>' +
         '<p>' + info.action + '。点击任意条目打开详情。</p></div>' +
-        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal">' + icon('x') + '</button></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body"><div class="list-plain">' + (rows || '<div class="m-empty">暂无条目</div>') + '</div></div>' +
       '<div class="modal-foot"><span class="spacer"></span><button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
     );
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 悬停提示
+   * ------------------------------------------------------------------ */
+  var tipEl = null;
+  var tipTarget = null;
+
+  function showTip(el) {
+    var text = el.getAttribute('data-tip');
+    if (!text) return;
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.className = 'tooltip';
+      document.body.appendChild(tipEl);
+    }
+    tipTarget = el;
+    tipEl.textContent = text;
+    tipEl.classList.add('show');
+    var rect = el.getBoundingClientRect();
+    var width = tipEl.offsetWidth;
+    var height = tipEl.offsetHeight;
+    var left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8);
+    var top = rect.top - height - 8;
+    if (top < 8) top = rect.bottom + 8;
+    tipEl.style.left = left + 'px';
+    tipEl.style.top = top + 'px';
+  }
+
+  function hideTip() {
+    if (tipEl) tipEl.classList.remove('show');
+    tipTarget = null;
+  }
+
+  function onTipOver(e) {
+    var el = e.target.closest && e.target.closest('[data-tip]');
+    if (el) {
+      if (el !== tipTarget) showTip(el);
+    } else if (tipTarget && !tipTarget.contains(e.target)) {
+      hideTip();
+    }
+  }
+
+  function onTipOut(e) {
+    if (!tipTarget) return;
+    if (e.relatedTarget && tipTarget.contains(e.relatedTarget)) return;
+    hideTip();
+  }
+
+  function onTipFocus(e) {
+    var el = e.target.closest && e.target.closest('[data-tip]');
+    if (el) showTip(el);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 拖拽
+   * ------------------------------------------------------------------ */
+  var dragPayload = null;
+
+  function onDragStart(e) {
+    var taskEl = e.target.closest && e.target.closest('[data-drag-task]');
+    var projectEl = e.target.closest && e.target.closest('[data-drag-project]');
+    if (!taskEl && !projectEl) return;
+    dragPayload = taskEl
+      ? { type: 'task', id: taskEl.getAttribute('data-drag-task') }
+      : { type: 'project', id: projectEl.getAttribute('data-drag-project') };
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', JSON.stringify(dragPayload));
+    } catch (err) { /* 忽略 */ }
+    document.body.classList.add('is-dragging');
+  }
+
+  function clearDropHighlight() {
+    $$('.drop-active').forEach(function (el) { el.classList.remove('drop-active'); });
+  }
+
+  function onDragOver(e) {
+    if (!dragPayload) return;
+    var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
+    var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
+    var target = null;
+    if (todayTarget && dragPayload.type === 'task') target = todayTarget;
+    else if (projectTarget) target = projectTarget;
+    if (!target) return;
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* 忽略 */ }
+    clearDropHighlight();
+    target.classList.add('drop-active');
+  }
+
+  function onDragLeave(e) {
+    var el = e.target.closest && e.target.closest('.drop-active');
+    if (!el) return;
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    el.classList.remove('drop-active');
+  }
+
+  function cleanupDrag() {
+    dragPayload = null;
+    document.body.classList.remove('is-dragging');
+    clearDropHighlight();
+  }
+
+  function onDrop(e) {
+    if (!dragPayload) return;
+    var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
+    var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
+    if (!todayTarget && !projectTarget) { cleanupDrag(); return; }
+    e.preventDefault();
+    var payload = dragPayload;
+    if (todayTarget && payload.type === 'task') {
+      dropTaskToToday(payload.id);
+    } else if (projectTarget) {
+      var targetId = projectTarget.getAttribute('data-project-id');
+      if (payload.type === 'task') moveTaskToProject(payload.id, targetId);
+      else reorderProject(payload.id, targetId);
+    }
+    cleanupDrag();
+  }
+
+  function dropTaskToToday(taskId) {
+    var task = Store.task(taskId);
+    if (!task) return;
+    var added = addTaskToDay(taskId, todayStr());
+    var item = dayItem(taskId, todayStr());
+    Store.save();
+    ui.date = todayStr();
+    if (currentRoute() !== 'today') location.hash = '#/today';
+    else render();
+    if (added && item) {
+      toast('已加入今日 · 记为「' + SOURCE_INFO[item.source].label + '」');
+    } else {
+      toast('已经在今日计划中');
+    }
+  }
+
+  function moveTaskToProject(taskId, targetId) {
+    var task = Store.task(taskId);
+    var project = Store.project(targetId);
+    if (!task || !project) return;
+    if (task.projectId === targetId) {
+      toast('已经在「' + (project.short || project.title) + '」');
+      return;
+    }
+    task.projectId = targetId;
+    Store.save();
+    render();
+    toast('任务已移动到「' + (project.short || project.title) + '」');
+  }
+
+  function reorderProject(draggedId, targetId) {
+    if (draggedId === targetId) return;
+    var draggedProject = Store.project(draggedId);
+    if (draggedProject && draggedProject.inbox) { toast('「独立任务」空项目固定在顶部'); return; }
+    var list = Store.data.projects;
+    var from = -1;
+    list.forEach(function (p, i) { if (p.id === draggedId) from = i; });
+    if (from < 0) return;
+    var moved = list.splice(from, 1)[0];
+    var targetIndex = -1;
+    list.forEach(function (p, i) { if (p.id === targetId) targetIndex = i; });
+    if (targetIndex < 0) targetIndex = list.length;
+    list.splice(targetIndex, 0, moved);
+    var inboxIndex = -1;
+    list.forEach(function (p, i) { if (p.inbox) inboxIndex = i; });
+    if (inboxIndex > 0) {
+      var inboxProject = list.splice(inboxIndex, 1)[0];
+      list.unshift(inboxProject);
+    }
+    Store.save();
+    render();
+    toast('项目顺序已调整');
   }
 
   /* ------------------------------------------------------------------ *
@@ -2080,8 +2603,16 @@
       case 'open-history': openHistory(); break;
       case 'toggle-planning': togglePlanning(); break;
       case 'end-day': openEndDay(); break;
-      case 'new-task': openQuickCapture(); break;
+      case 'new-task':
+        openQuickCapture(currentRoute() === 'today' ? 'today' : currentRoute() === 'projects' ? 'pool' : 'inbox');
+        break;
+      case 'new-inbox': openQuickCapture('inbox'); break;
       case 'new-project': openNewProject(); break;
+      case 'new-project-task': openNewProjectTask(el.getAttribute('data-project')); break;
+      case 'inbox-clarify': openInboxClarify(id); break;
+      case 'inbox-project': convertInboxToProject(id); break;
+      case 'inbox-edit': openInboxEdit(id); break;
+      case 'inbox-delete': deleteInboxItem(id); break;
       case 'pick-pool': openPoolPicker(el.getAttribute('data-project') || null); break;
       case 'paste-import': openPasteImport(); break;
       case 'open-task': closeModal(); openTaskDrawer(id); break;
@@ -2293,7 +2824,7 @@
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     if (e.key === 'n' || e.key === 'N') {
       e.preventDefault();
-      openQuickCapture();
+      openQuickCapture('inbox');
       return;
     }
     if (e.key === '/' && currentRoute() === 'projects') {
@@ -2313,7 +2844,7 @@
     var resetBtn = document.getElementById('btn-reset');
     if (resetBtn) resetBtn.addEventListener('click', confirmReset);
     var fab = document.getElementById('fab-capture');
-    if (fab) fab.addEventListener('click', openQuickCapture);
+    if (fab) fab.addEventListener('click', function () { openQuickCapture('inbox'); });
 
     window.addEventListener('hashchange', function () {
       closePopover();
@@ -2328,6 +2859,16 @@
     document.addEventListener('compositionstart', onCompositionStart);
     document.addEventListener('compositionend', onCompositionEnd);
     document.addEventListener('keydown', onKeydown);
+    document.addEventListener('mouseover', onTipOver);
+    document.addEventListener('mouseout', onTipOut);
+    document.addEventListener('focusin', onTipFocus);
+    document.addEventListener('focusout', hideTip);
+    window.addEventListener('scroll', hideTip, true);
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', onDragLeave);
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', cleanupDrag);
 
     render();
   }

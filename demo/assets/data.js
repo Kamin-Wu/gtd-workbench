@@ -509,6 +509,12 @@
 
     return {
       version: 2,
+      inboxItems: [
+        { id: 'inbox-1', title: '回复财务关于 Q4 云资源分摊的邮件', notes: '来自 12/15 08:30 邮件，需要确认 3 个项目的分摊口径', createdAt: stamp(0, '08:35') },
+        { id: 'inbox-2', title: '了解日志平台新版本升级窗口', notes: 'IM 里提到下周升级，待确认具体窗口', createdAt: stamp(0, '09:05') },
+        { id: 'inbox-3', title: '整理 PKS 迁移后的资产台账', notes: '迁移完成后需要更新 CMDB', createdAt: stamp(-1, '17:40') },
+        { id: 'inbox-4', title: '确认下周值班表调整', notes: '同事在群里提出换班', createdAt: stamp(-2, '11:20') }
+      ],
       settings: {
         quick: { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine' }
       },

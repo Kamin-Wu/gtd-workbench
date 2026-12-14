@@ -780,3 +780,51 @@ tr.is-selected { background: #f7f9ff; }
 .history-row.active { border-color: #bcc9f4; background: var(--accent-weak); }
 .hr-date { width: 168px; flex: none; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
 .hr-meta { font-size: 11.5px; color: var(--muted); }
+
+/* ==========================================================================
+   v0.3：收集箱 / 悬停提示 / 拖拽
+   ========================================================================== */
+.tooltip {
+  position: fixed; z-index: 300; max-width: 280px;
+  padding: 6px 9px; border-radius: 7px;
+  background: #171e2b; color: #fff;
+  font-size: 11.5px; line-height: 1.5; font-weight: 500;
+  box-shadow: 0 8px 22px rgba(16, 24, 40, .2);
+  opacity: 0; pointer-events: none;
+  transform: translateY(2px);
+  transition: opacity .12s ease, transform .12s ease;
+  white-space: normal;
+}
+.tooltip.show { opacity: 1; transform: none; }
+
+.task-main[draggable="true"] { cursor: grab; }
+.task-main[draggable="true"]:active { cursor: grabbing; }
+.project-item[draggable="true"] { cursor: grab; }
+.project-item[draggable="true"]:active { cursor: grabbing; }
+body.is-dragging .nav-item[data-drop="today"] {
+  outline: 2px dashed #bcc9f4; outline-offset: 2px;
+}
+body.is-dragging .project-item { outline: 1px dashed #dbe3f8; }
+.drop-active {
+  background: var(--accent-weak) !important;
+  outline: 2px dashed var(--accent) !important;
+  outline-offset: 2px;
+}
+.nav-item.drop-active { background: var(--accent-weak) !important; color: var(--accent-ink) !important; }
+
+.inbox-guide { padding: 14px 16px; margin-bottom: 14px; }
+.ig-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.ig-head b { font-size: 13px; }
+.ig-head .muted { font-size: 12px; }
+.ig-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.ig-steps > div {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 8px;
+  background: #fafbfd; font-size: 11.5px; color: var(--muted);
+}
+.ig-steps b {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent-weak); color: var(--accent-ink);
+  display: grid; place-items: center; font-size: 10.5px;
+}
+.pp-actions { flex-wrap: wrap; }

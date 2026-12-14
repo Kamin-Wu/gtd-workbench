@@ -326,7 +326,7 @@
     var isToday = date === todayStr();
     var entries = Store.tasksOfDay(date);
     var total = entries.length;
-    var done = entries.filter(function (e) { return isDone(e.task); }).length;
+    var done = entries.filter(function (e) { return e.task.status === 'done'; }).length;
     var doing = entries.filter(function (e) { return e.task.status === 'doing'; }).length;
     var blocked = entries.filter(function (e) { return e.task.status === 'blocked'; }).length;
     var followup = entries.filter(function (e) { return e.task.status === 'followup'; }).length;

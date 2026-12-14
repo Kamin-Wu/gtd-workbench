@@ -47,6 +47,15 @@
       </a>
     </nav>
 
+    <div class="side-capture">
+      <button type="button" class="side-capture-btn" data-action="new-inbox" data-tip="收集到工作收集箱（快捷键 N）">
+        <span class="sc-ico" data-icon="inbox"></span>
+        <span class="sc-label">收集一条</span>
+        <kbd class="sc-kbd">N</kbd>
+      </button>
+      <div class="sc-hint" id="side-inbox-hint"></div>
+    </div>
+
     <div class="side-foot">
       <div class="side-note">
         <span class="dot-live"></span> 原型演示 · 数据仅保存在本机浏览器
@@ -60,8 +69,8 @@
   </main>
 </div>
 
-<button class="fab" id="fab-capture" type="button" data-tip="快速收集（快捷键 N）" aria-label="快速收集">
-  <span data-icon="bolt"></span><span class="fab-label">收集</span>
+<button class="fab" id="fab-capture" type="button" data-tip="收集到工作收集箱（快捷键 N）" aria-label="收集一条">
+  <span data-icon="inbox"></span><span class="fab-label">收集一条</span><span class="fab-count" id="fab-count"></span>
 </button>
 
 <div id="drawer-root"></div>

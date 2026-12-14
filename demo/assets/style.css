@@ -828,3 +828,37 @@ body.is-dragging .project-item { outline: 1px dashed #dbe3f8; }
   display: grid; place-items: center; font-size: 10.5px;
 }
 .pp-actions { flex-wrap: wrap; }
+
+/* ==========================================================================
+   v0.3.1：常驻「收集一条」入口
+   ========================================================================== */
+.side-capture { margin-top: auto; padding: 12px 8px 0; }
+.side-capture-btn {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 8px 10px; border: 1px dashed #c9d3ee; border-radius: 9px;
+  background: #f8faff; color: var(--accent-ink);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.side-capture-btn:hover { background: var(--accent-weak); border-color: #bcc9f4; }
+.side-capture-btn .sc-ico { display: grid; place-items: center; }
+.side-capture-btn .ico { width: 15px; height: 15px; }
+.sc-label { flex: 1; text-align: left; }
+.sc-kbd {
+  font-family: inherit; font-size: 10px; font-weight: 600; color: var(--muted-2);
+  background: #fff; border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 5px; padding: 0 5px; line-height: 15px;
+}
+.sc-hint { margin-top: 6px; font-size: 10.5px; color: var(--muted-2); padding-left: 2px; }
+.fab-count {
+  display: none; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: #fff; color: var(--accent-ink);
+  font-size: 10.5px; font-weight: 700; line-height: 1;
+}
+.side-foot { margin-top: 12px; }
+@media (max-width: 860px) {
+  .side-capture { padding: 10px 0 0; }
+  .side-capture-btn { justify-content: center; padding: 9px 0; }
+  .sc-label, .sc-kbd, .sc-hint { display: none; }
+}

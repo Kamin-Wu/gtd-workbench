@@ -421,6 +421,13 @@
     if (c0) c0.textContent = icount ? String(icount) : '';
     if (c1) c1.textContent = tcount ? String(tcount) : '';
     if (c2) c2.textContent = pcount ? String(pcount) : '';
+    var fabCount = $('#fab-count');
+    if (fabCount) {
+      fabCount.textContent = icount ? String(icount) : '';
+      fabCount.style.display = icount ? 'inline-flex' : 'none';
+    }
+    var inboxHint = $('#side-inbox-hint');
+    if (inboxHint) inboxHint.textContent = icount ? '收集箱 ' + icount + ' 条待澄清' : '收集箱已清空';
   }
 
   function render(opts) {
@@ -1049,7 +1056,8 @@
       ['操作按钮看不出功能', '所有图标按钮加中文悬停提示（完成 / 详情 / 回归 / 加入今日 / 删除等），关键字段也有提示'],
       ['项目下没有新建任务入口', '项目页右上角新增「+ 行动项」按钮、空项目有新建按钮，快速录入栏继续保留'],
       ['需要一个 GTD 收集箱', '侧边栏「工作收集箱」：先收集不判断归属，固定时间澄清为任务 / 项目；FAB、N 默认入箱'],
-      ['任务、项目可以拖拽', '任务拖到「今日工作台」= 加入今天；拖到其他项目 = 移动；拖拽项目 = 调整顺序']
+      ['任务、项目可以拖拽', '任务拖到「今日工作台」= 加入今天；拖到其他项目 = 移动；拖拽项目 = 调整顺序'],
+      ['收集入口要常驻、随时可用', '侧边栏固定「收集一条」+ 右下角悬浮「收集一条」，带待澄清数量；任意页面都能打开']
     ];
 
     var sources = [
@@ -1099,7 +1107,7 @@
 
       '<h2>工作收集箱（GTD Inbox）</h2>' +
       '<div class="card light">' +
-        '<p><b>入口：</b>侧边栏「工作收集箱」；任何页面按 <code>N</code> 或右下角「收集」默认进入这里。</p>' +
+        '<p><b>入口：</b>侧边栏「工作收集箱」、常驻「收集一条」按钮、右下角悬浮「收集一条」，或任意页面按 <code>N</code>，都会进入这里。</p>' +
         '<p><b>流程：</b>先收集、不判断归属 → 固定时间澄清 → 2 分钟能做完就直接做，否则转为任务或项目。</p>' +
         '<p><b>说明：</b>收集箱不是待办清单。今日页的「加入今日」、项目页的「行动项」仍然可以直接创建任务。</p>' +
       '</div>' +

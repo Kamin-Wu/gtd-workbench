@@ -1494,8 +1494,8 @@
 
   function matrixCard(q, list, todayIds) {
     var info = QUAD_INFO[q];
-    var shown = list.slice(0, 6);
-    var more = list.length - shown.length;
+    var shown = list;
+    var more = 0;
     return '<section class="quad-card ' + q + '" data-drop-quad="' + q + '">' +
       '<div class="quad-head"><h3>' + info.label + '</h3><span class="quad-count">' + list.length + '</span></div>' +
       '<p class="quad-sub">' + info.action + ' · 按优先级排序</p>' +

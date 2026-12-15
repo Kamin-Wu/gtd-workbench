@@ -901,3 +901,54 @@ body.is-dragging .project-item { outline: 1px dashed #dbe3f8; }
 .chip-btn.rec-weekdays { background: #e6f5f2; color: #0f766e; }
 .chip-btn.rec-weekly { background: #fff4e2; color: #b45309; }
 .chip-btn.rec-monthly { background: #f4ecff; color: #7c3aed; }
+
+/* ==========================================================================
+   双击就地编辑 / DDL 提醒
+   ========================================================================== */
+.inline-input {
+  width: 100%; min-width: 80px;
+  border: 1px solid #bcc9f4; border-radius: 6px;
+  padding: 1px 7px; background: #fff; color: var(--ink);
+  font: inherit; font-weight: 600; line-height: 1.4;
+  outline: none; box-shadow: 0 0 0 3px rgba(59, 91, 219, .12);
+}
+.inline-input.inline-title { font-size: 17px; font-weight: 700; padding: 2px 8px; }
+.pi-title .inline-input { font-size: 12.8px; padding: 0 5px; }
+.task-title .inline-input { font-size: 13.5px; }
+.task-title[data-task-title]:hover,
+.pi-title[data-project-short]:hover,
+h2[data-project-title]:hover,
+.task-title[data-inbox-title]:hover { text-decoration: underline dotted #b6bfcc; text-underline-offset: 3px; cursor: text; }
+
+.ddl-badge {
+  display: inline-flex; align-items: center; white-space: nowrap;
+  border-radius: 6px; padding: 1px 7px;
+  font-size: 10.5px; font-weight: 600; line-height: 17px;
+}
+.ddl-overdue { background: #fdecea; color: #b42318; }
+.ddl-today { background: #fff4e2; color: #b45309; }
+.ddl-soon { background: #fff8e6; color: #a16207; }
+.ddl-later { background: #f1f3f7; color: #687385; }
+
+.day-strip .spacer { flex: 1; }
+.ddl-reminder {
+  padding: 12px 14px; margin-bottom: 14px;
+  border-color: #f0dfc2; background: #fffdf8;
+}
+.ddl-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ddl-head .ico { width: 15px; height: 15px; color: var(--amber); }
+.ddl-head .spacer { flex: 1; }
+.ddl-counts { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); }
+.ddl-counts em { font-style: normal; font-weight: 600; }
+.ddl-counts .overdue { color: var(--red); }
+.ddl-counts .today { color: var(--amber); }
+.ddl-items { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+.ddl-item {
+  display: inline-flex; align-items: center; gap: 7px;
+  max-width: 100%; padding: 5px 9px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; font-size: 11.5px; color: var(--ink-2);
+  cursor: pointer; font-family: inherit;
+}
+.ddl-item:hover { border-color: #e2c9a2; background: #fffaf2; }
+.ddl-item-title { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

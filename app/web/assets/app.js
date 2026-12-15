@@ -221,6 +221,23 @@
     return '<span class="ddl-badge ddl-' + due.cls + '">' + due.label + '</span>';
   }
 
+  function taskDueBadge(task) {
+    if (!task) return '';
+    if (!task.plannedEnd) return '<span class="badge badge-soft">未设截止</span>';
+    if (isDone(task)) return '<span class="badge badge-soft">截止 ' + fmtShort(task.plannedEnd) + '</span>';
+    var due = dueInfo(task);
+    if (!due) return '<span class="badge badge-soft">截止 ' + fmtShort(task.plannedEnd) + '</span>';
+    return '<span class="ddl-badge ddl-' + due.cls + '">' + due.label + '</span>';
+  }
+
+  function projectDueBadge(project) {
+    if (!project || project.inbox || project.id === RECURRING_PROJECT_ID) return '';
+    if (!project.plannedEnd) return '<span class="badge badge-soft">未设截止</span>';
+    var diff = dateDiffDays(todayStr(), project.plannedEnd);
+    var cls = diff < 0 ? 'overdue' : diff === 0 ? 'today' : diff <= 3 ? 'soon' : 'later';
+    return '<span class="ddl-badge ddl-' + cls + '">截止 ' + fmtShort(project.plannedEnd) + '</span>';
+  }
+
   /* ------------------------------------------------------------------ *
    * 双击就地编辑
    * ------------------------------------------------------------------ */
@@ -949,7 +966,7 @@
     return '<tr class="' + (done ? 'row-done' : '') + '">' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) + ddlBadge(t) +
+        '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) + taskDueBadge(t) +
           (entry.item.carried ? '<span class="badge badge-soft">顺延</span>' : '') +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
         '</div></div></td>' +
@@ -1067,7 +1084,7 @@
               '<h2 data-project-title="' + project.id + '">' + esc(project.title) + '</h2>' +
               '<div class="pp-meta">' +
                 (project.plannedStart ? '<span>计划 ' + fmtShort(project.plannedStart) + ' 开始</span>' : '') +
-                (project.plannedEnd ? '<span>截止 ' + fmtShort(project.plannedEnd) + '</span>' : '') +
+                projectDueBadge(project) +
                 '<span>任务 ' + stats.total + ' · 已完成 ' + stats.done + ' · 累计耗时 ' + (minutesText(stats.minutes) || '0') + '</span>' +
                 (stats.assist ? '<span class="pp-assist">协助 ' + stats.assist + ' 项</span>' : '') +
               '</div>' +
@@ -1200,7 +1217,7 @@
     return '<tr class="' + (done ? 'row-done' : '') + '">' +
       '<td class="cell-task"><div class="task-main" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' + ddlBadge(t) + (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') + '</div>' +
+        '<div class="task-meta">' + taskDueBadge(t) + (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') + '</div>' +
       '</div></td>' +
       '<td class="cell-date">' + esc(t.generatedDate || '—') + '</td>' +
       '<td>' + respSelect(t) + '</td>' +
@@ -1337,6 +1354,7 @@
       '</div>' +
       '<div class="pi-sub">' + esc(p.title) + '</div>' +
       '<div class="pi-meta"><span>' + st.done + '/' + st.total + ' 项</span><span>' + (minutesText(st.minutes) || '0') + '</span>' +
+        projectDueBadge(p) +
         (st.assist ? '<span class="pi-assist">协助 ' + st.assist + '</span>' : '') + '</div>' +
       '<div class="pi-progress"><div style="width:' + st.pct + '%"></div></div>' +
     '</button>';
@@ -1356,7 +1374,7 @@
       '<td class="cell-check"><input type="checkbox" class="row-check" data-check-id="' + t.id + '"' + (selected ? ' checked' : '') + ' aria-label="选择任务"></td>' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' + recurrenceBadge(t) + ddlBadge(t) +
+        '<div class="task-meta">' + recurrenceBadge(t) + taskDueBadge(t) +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
           (t.totalMinutes ? '<span>累计 ' + minutesText(t.totalMinutes) + '</span>' : '') +
           (inToday(t.id) ? '<span class="badge badge-pool">今日</span>' : '') +
@@ -1487,7 +1505,7 @@
           return '<div class="m-row" data-action="open-task" data-id="' + t.id + '">' +
             '<div class="m-body"><div class="m-title">' + esc(t.title) + '</div>' +
               '<div class="m-meta">' + projectLink(project) + respTag(t.monkey) +
-                '<span>优先级 · ' + PRIORITY_LABEL[t.priority] + '</span>' + ddlBadge(t) +
+                '<span>优先级 · ' + PRIORITY_LABEL[t.priority] + '</span>' + taskDueBadge(t) +
                 (todayIds.indexOf(t.id) !== -1 ? '<span class="badge badge-pool">今日</span>' : '') +
               '</div></div>' +
           '</div>';
@@ -1729,6 +1747,7 @@
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
         '<p>今日页右侧排序可切换「DDL 优先」；项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
+        '<p>任务行和普通项目卡片会默认显示截止时间；没设置时显示「未设截止」。「独立任务」「周期性任务」两张特殊卡片不显示截止。</p>' +
       '</div>' +
 
       '<div class="card light"><h3>数据与备份</h3>' +
@@ -2729,7 +2748,7 @@
               '<input type="checkbox" value="' + t.id + '"' + (checked ? ' checked' : '') + '>' +
               '<div class="pick-main"><div class="pick-title">' + esc(t.title) + '</div>' +
                 '<div class="pick-meta"><span class="badge badge-soft">' + esc(p ? (p.short || p.title) : '—') + '</span>' +
-                  quadTag(t) + prioTag(t) + respTag(t.monkey) + statusChip(t.status) + ddlBadge(t) +
+                  quadTag(t) + prioTag(t) + respTag(t.monkey) + statusChip(t.status) + taskDueBadge(t) +
                   (t.notes ? '<span>' + esc(firstLine(t.notes)) + '</span>' : '') +
                 '</div></div>' +
             '</label>';

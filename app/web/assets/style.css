@@ -1014,3 +1014,8 @@ h2[data-project-title]:hover,
   background: #fafbfd; color: var(--muted-2);
   font-size: 10.5px; white-space: nowrap;
 }
+
+/* 默认卡片展示截止时间 */
+.pi-meta { flex-wrap: wrap; }
+.pi-meta .ddl-badge, .pi-meta .badge { font-size: 10px; line-height: 16px; padding: 0 6px; }
+.pp-meta .ddl-badge { font-size: 10.5px; }

@@ -1483,7 +1483,7 @@
     return '' +
       '<div class="page-head">' +
         '<div class="page-title"><h1>四象限</h1>' +
-          '<p>用「重要 / 紧急」把在办任务分到四个象限。责任不在我的任务有 ' + assistCount + ' 项，可切换只看自己负责的。</p></div>' +
+          '<p>用「重要 / 紧急」把在办任务分到四个象限；拖拽卡片到其他象限会直接修改重要/紧急属性。责任不在我的任务有 ' + assistCount + ' 项，可切换只看自己负责的。</p></div>' +
         '<div class="page-actions">' +
           '<label class="switch-line"><input type="checkbox" id="hide-assist"' + (ui.hideAssist ? ' checked' : '') + '> 只看我负责</label>' +
           '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
@@ -1496,18 +1496,19 @@
     var info = QUAD_INFO[q];
     var shown = list.slice(0, 6);
     var more = list.length - shown.length;
-    return '<section class="quad-card ' + q + '">' +
+    return '<section class="quad-card ' + q + '" data-drop-quad="' + q + '">' +
       '<div class="quad-head"><h3>' + info.label + '</h3><span class="quad-count">' + list.length + '</span></div>' +
       '<p class="quad-sub">' + info.action + ' · 按优先级排序</p>' +
       '<div class="m-list">' +
         (shown.length ? shown.map(function (t) {
           var project = Store.project(t.projectId);
-          return '<div class="m-row" data-action="open-task" data-id="' + t.id + '">' +
+          return '<div class="m-row" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '" data-tip="拖拽到其他象限可修改重要/紧急">' +
             '<div class="m-body"><div class="m-title">' + esc(t.title) + '</div>' +
               '<div class="m-meta">' + projectLink(project) + respTag(t.monkey) +
                 '<span>优先级 · ' + PRIORITY_LABEL[t.priority] + '</span>' + taskDueBadge(t) +
                 (todayIds.indexOf(t.id) !== -1 ? '<span class="badge badge-pool">今日</span>' : '') +
               '</div></div>' +
+            '<span class="m-grip" aria-hidden="true">⠿</span>' +
           '</div>';
         }).join('') : '<div class="m-empty">暂无在办条目</div>') +
         (more > 0 ? '<button type="button" class="m-more" data-action="open-quadrant" data-quad="' + q + '">查看其余 ' + more + ' 项 →</button>' : '') +
@@ -1728,6 +1729,7 @@
           '<p>把任务拖到左侧「今日工作台」= 加入今天。</p>' +
           '<p>把任务拖到另一个项目 = 移动归属。</p>' +
           '<p>拖拽项目列表项 = 调整项目顺序（独立任务固定在顶部）。</p>' +
+          '<p>四象限里拖拽任务卡片到其他象限 = 修改重要/紧急属性，实时联动。</p>' +
           '<p>所有图标按钮都有中文悬停提示。</p>' +
         '</div>' +
       '</div>' +
@@ -3250,9 +3252,11 @@
     if (!dragPayload) return;
     var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
     var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
+    var quadTarget = e.target.closest && e.target.closest('[data-drop-quad]');
     var target = null;
     if (todayTarget && dragPayload.type === 'task') target = todayTarget;
     else if (projectTarget) target = projectTarget;
+    else if (quadTarget && dragPayload.type === 'task') target = quadTarget;
     if (!target) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* 忽略 */ }
@@ -3277,7 +3281,8 @@
     if (!dragPayload) return;
     var todayTarget = e.target.closest && e.target.closest('[data-drop="today"]');
     var projectTarget = e.target.closest && e.target.closest('[data-drop="project"]');
-    if (!todayTarget && !projectTarget) { cleanupDrag(); return; }
+    var quadTarget = e.target.closest && e.target.closest('[data-drop-quad]');
+    if (!todayTarget && !projectTarget && !quadTarget) { cleanupDrag(); return; }
     e.preventDefault();
     var payload = dragPayload;
     if (todayTarget && payload.type === 'task') {
@@ -3286,6 +3291,8 @@
       var targetId = projectTarget.getAttribute('data-project-id');
       if (payload.type === 'task') moveTaskToProject(payload.id, targetId);
       else reorderProject(payload.id, targetId);
+    } else if (quadTarget && payload.type === 'task') {
+      moveTaskToQuadrant(payload.id, quadTarget.getAttribute('data-drop-quad'));
     }
     cleanupDrag();
   }
@@ -3322,6 +3329,19 @@
     Store.save();
     render();
     toast('任务已移动到「' + (project.short || project.title) + '」');
+  }
+
+  function moveTaskToQuadrant(taskId, q) {
+    var task = Store.task(taskId);
+    if (!task || !QUAD_INFO[q]) return;
+    if (quadrantOf(task) === q) {
+      toast('已经在「' + QUAD_INFO[q].label + '」');
+      return;
+    }
+    setQuadrant(task, q);
+    Store.save();
+    render();
+    toast('已移动到「' + QUAD_INFO[q].label + '」');
   }
 
   function reorderProject(draggedId, targetId) {

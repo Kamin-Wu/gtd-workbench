@@ -1019,3 +1019,14 @@ h2[data-project-title]:hover,
 .pi-meta { flex-wrap: wrap; }
 .pi-meta .ddl-badge, .pi-meta .badge { font-size: 10px; line-height: 16px; padding: 0 6px; }
 .pp-meta .ddl-badge { font-size: 10.5px; }
+
+/* 四象限拖拽 */
+.m-row[draggable="true"] { cursor: grab; }
+.m-row[draggable="true"]:active { cursor: grabbing; }
+.m-grip { flex: none; margin-left: auto; color: #c2c9d4; font-size: 13px; line-height: 1; padding-top: 2px; }
+.quad-card.drop-active {
+  background: #f8faff !important;
+  outline: 2px dashed var(--accent) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(59, 91, 219, .08);
+}

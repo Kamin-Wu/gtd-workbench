@@ -2,7 +2,7 @@
 
 本地优先的 GTD 桌面应用。把在 Excel 里维护的「工作池 + 当日工作计划」升级为「项目 → 行动项 + 收集箱 + 每日计划 + 复盘」。
 
-**当前状态：一期 macOS 本地版 MVP 可运行。**
+**当前状态：macOS 本地版 MVP 可运行；Windows 便携版适配与构建流水线已就绪，待 Windows 构建验收。**
 
 ## 界面预览
 
@@ -45,6 +45,21 @@ python3.12 -m venv .venv
 ```
 
 开发数据默认在 `app/.data/gtd.sqlite`；首次启动是空白数据，可在「数据管理」里载入演示数据。
+
+## 构建 Windows 便携版
+
+需要 Windows 环境（PyInstaller 不能跨平台交叉编译）：
+
+```powershell
+cd app
+powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
+```
+
+或在 GitHub Actions 手动运行 `build-windows` workflow，下载 `GTD-Workbench-Windows-portable` artifact。
+
+产物：`app/dist/GTD-Workbench-win-x64-portable.zip`；解压即用、无需 admin。WebView2 缺失时自动降级浏览器模式。
+
+详见 [Windows 版构建与使用](docs/04-Windows版构建与使用.md)。
 
 ## 构建 macOS 应用
 
@@ -99,8 +114,8 @@ gtd/
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | macOS MVP | 核心闭环 + 本地存储 + 打包 | **已完成，待自用验收** |
+| Windows 便携版 | 同栈 pywebview + PyInstaller，免 admin | 代码/流水线就绪，待构建 |
 | 自用打磨 | 按验收清单修问题、Intel 构建、自动备份 | 下一步 |
-| Windows 便携 | PyInstaller one-folder + WebView2 验证，免 admin | 待定 |
 | Android | 独立客户端 / PWA | 待定 |
 | Excel 迁移 | 历史项目、行动项、计划导入 | 后续评估 |
 

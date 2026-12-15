@@ -30,3 +30,14 @@ open "dist/GTD Workbench.app"
 cd app
 .venv/bin/pytest
 ```
+
+## Windows 便携版
+
+Windows 构建需要 Windows 10/11 + Python 3.12（PyInstaller 不能从 macOS 交叉编译）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
+```
+
+产物：`dist/GTD-Workbench-win-x64-portable.zip`，解压即用、无需管理员权限。
+WebView2 缺失时启动器自动降级为浏览器模式。详见 `README-Windows.txt` 和仓库 `docs/04-Windows版构建与使用.md`。

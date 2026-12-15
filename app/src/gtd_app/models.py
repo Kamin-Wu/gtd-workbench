@@ -101,6 +101,8 @@ class Task(BaseModel):
     recurrenceUntil: Optional[str] = None
     seriesId: Optional[str] = None
     recurrenceDate: Optional[str] = None
+    recurringId: Optional[str] = None
+    generatedDate: Optional[str] = None
     createdAt: str = ""
     plannedStart: str = ""
     plannedEnd: str = ""
@@ -113,7 +115,7 @@ class Task(BaseModel):
     def check_date(cls, value: str) -> str:
         return _validate_date(value)
 
-    @field_validator("recurrenceUntil", "recurrenceDate")
+    @field_validator("recurrenceUntil", "recurrenceDate", "generatedDate")
     @classmethod
     def check_recurrence_date(cls, value: Optional[str]) -> Optional[str]:
         return _validate_date(value) if value else value
@@ -159,6 +161,26 @@ class DayPlan(BaseModel):
         return _validate_stamp(value)
 
 
+class RecurringTemplate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    notes: str = ""
+    importance: Importance = Importance.normal
+    urgency: Urgency = Urgency.normal
+    priority: int = Field(default=3, ge=1, le=3)
+    monkey: Monkey = Monkey.mine
+    advanceCount: int = Field(default=1, ge=1, le=31)
+    active: bool = True
+    createdAt: str = ""
+
+    @field_validator("createdAt")
+    @classmethod
+    def check_created(cls, value: str) -> str:
+        return _validate_date(value) if value else value
+
+
 class InboxItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -196,6 +218,7 @@ class AppState(BaseModel):
     version: int = 3
     settings: Settings = Field(default_factory=Settings)
     inboxItems: List[InboxItem] = Field(default_factory=list)
+    recurringTemplates: List[RecurringTemplate] = Field(default_factory=list)
     projects: List[Project] = Field(default_factory=list)
     tasks: List[Task] = Field(default_factory=list)
     days: Dict[str, DayPlan] = Field(default_factory=dict)
@@ -230,6 +253,9 @@ class AppState(BaseModel):
         inbox_ids = [i.id for i in self.inboxItems]
         if len(inbox_ids) != len(set(inbox_ids)):
             raise ValueError("duplicate inbox item id")
+        template_ids = [t.id for t in self.recurringTemplates]
+        if len(template_ids) != len(set(template_ids)):
+            raise ValueError("duplicate recurring template id")
         return self
 
 

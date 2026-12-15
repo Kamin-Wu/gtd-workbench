@@ -180,3 +180,60 @@ def test_recurrence_validation(client: TestClient) -> None:
         }
     ]
     assert client.put("/api/state", json=state).status_code == 422
+
+
+def test_empty_state_has_recurring_project(client: TestClient) -> None:
+    projects = client.get("/api/state").json()["projects"]
+    ids = [p["id"] for p in projects]
+    assert "inbox" in ids
+    assert "recurring" in ids
+
+
+def test_recurring_template_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["recurringTemplates"] = [
+        {
+            "id": "rt-test",
+            "title": "每日巡检",
+            "notes": "检查主机",
+            "importance": "important",
+            "urgency": "urgent",
+            "priority": 1,
+            "monkey": "mine",
+            "advanceCount": 2,
+            "active": True,
+            "createdAt": "2026-12-15",
+        }
+    ]
+    state["tasks"] = [
+        {
+            "id": "t-gen",
+            "projectId": "recurring",
+            "title": "每日巡检 · 2026-12-15",
+            "importance": "important",
+            "urgency": "urgent",
+            "priority": 1,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+            "plannedEnd": "2026-12-15",
+            "recurringId": "rt-test",
+            "generatedDate": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    reloaded = client.get("/api/state").json()
+    template = reloaded["recurringTemplates"][0]
+    assert template["title"] == "每日巡检"
+    assert template["advanceCount"] == 2
+    task = reloaded["tasks"][0]
+    assert task["recurringId"] == "rt-test"
+    assert task["generatedDate"] == "2026-12-15"
+
+
+def test_demo_seed_has_recurring_template(client: TestClient) -> None:
+    client.post("/api/reset", json={"mode": "demo"})
+    state = client.get("/api/state").json()
+    assert any(p["id"] == "recurring" for p in state["projects"])
+    assert len(state["recurringTemplates"]) >= 1

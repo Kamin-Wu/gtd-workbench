@@ -952,3 +952,65 @@ h2[data-project-title]:hover,
 }
 .ddl-item:hover { border-color: #e2c9a2; background: #fffaf2; }
 .ddl-item-title { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ==========================================================================
+   周期性任务工作池
+   ========================================================================== */
+.project-item.recurring { border: 1px dashed #d9dee8; margin-bottom: 4px; background: #fff; }
+.project-item.recurring .pi-title { display: flex; align-items: center; gap: 5px; }
+.pi-title .ico { width: 13px; height: 13px; flex: none; }
+.recurring-panel .project-notes { max-height: none; }
+
+.tpl-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin: 16px 0 8px;
+}
+.tpl-head h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.tpl-head span { font-size: 11px; color: var(--muted-2); }
+.tpl-list { display: flex; flex-direction: column; gap: 6px; }
+.tpl-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff;
+}
+.tpl-main { flex: 1; min-width: 0; }
+.tpl-title { font-size: 12.8px; font-weight: 700; color: var(--ink-2); cursor: text; }
+.tpl-title:hover { text-decoration: underline dotted #b6bfcc; text-underline-offset: 3px; }
+.tpl-title .inline-input { font-size: 12.8px; }
+.tpl-meta { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 3px; font-size: 10.5px; color: var(--muted-2); }
+.tpl-actions { display: flex; gap: 2px; flex: none; }
+.tpl-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 22px; border: 1px dashed var(--line); border-radius: 12px;
+  text-align: center; color: var(--muted); font-size: 12px;
+}
+.tpl-empty .ico { width: 24px; height: 24px; color: var(--muted-2); }
+.tpl-empty p { margin: 0 0 4px; }
+
+/* DDL 条目一键加入今日 */
+.ddl-item { padding: 0; overflow: hidden; }
+.ddl-item-main {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 9px; border: 0; background: transparent;
+  font-family: inherit; font-size: 11.5px; color: var(--ink-2);
+  cursor: pointer; max-width: 100%;
+}
+.ddl-item-main:hover { color: var(--accent-ink); }
+.ddl-add {
+  display: inline-flex; align-items: center; gap: 3px;
+  align-self: stretch; padding: 0 8px;
+  border: 0; border-left: 1px solid #f0e0c8;
+  background: #fff8ec; color: var(--amber);
+  font-family: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer;
+}
+.ddl-add:hover { background: #fff1d6; }
+.ddl-add .ico { width: 11px; height: 11px; }
+.ddl-open { cursor: pointer; }
+.ddl-open:hover { color: var(--accent-ink); }
+
+.ddl-in {
+  display: inline-flex; align-items: center; align-self: stretch;
+  padding: 0 8px; border-left: 1px solid #eef1f6;
+  background: #fafbfd; color: var(--muted-2);
+  font-size: 10.5px; white-space: nowrap;
+}

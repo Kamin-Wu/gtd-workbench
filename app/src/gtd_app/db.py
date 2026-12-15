@@ -6,7 +6,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from .models import AppState, DayItem, DayPlan, InboxItem, Project, QuickDefaults, Settings, Task
+from .models import (
+    AppState,
+    DayItem,
+    DayPlan,
+    InboxItem,
+    Project,
+    QuickDefaults,
+    RecurringTemplate,
+    Settings,
+    Task,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -41,6 +51,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     recurrence_until TEXT,
     series_id TEXT,
     recurrence_date TEXT,
+    recurring_id TEXT,
+    generated_date TEXT,
     created_at TEXT NOT NULL DEFAULT '',
     planned_start TEXT NOT NULL DEFAULT '',
     planned_end TEXT NOT NULL DEFAULT '',
@@ -82,6 +94,20 @@ CREATE TABLE IF NOT EXISTS inbox_items (
     sort_order INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS recurring_templates (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    importance TEXT NOT NULL DEFAULT 'normal',
+    urgency TEXT NOT NULL DEFAULT 'normal',
+    priority INTEGER NOT NULL DEFAULT 3,
+    monkey TEXT NOT NULL DEFAULT 'mine',
+    advance_count INTEGER NOT NULL DEFAULT 1,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -109,7 +135,7 @@ class Database:
             conn.executescript(SCHEMA)
             self._migrate(conn)
             conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2')"
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3')"
             )
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
@@ -119,11 +145,14 @@ class Database:
             "recurrence_until": "TEXT",
             "series_id": "TEXT",
             "recurrence_date": "TEXT",
+            "recurring_id": "TEXT",
+            "generated_date": "TEXT",
         }
         for name, ddl in additions.items():
             if name not in columns:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_recurring ON tasks(recurring_id, generated_date)")
 
     # -- state --------------------------------------------------------------
     def load_state(self) -> Optional[AppState]:
@@ -140,6 +169,9 @@ class Database:
             ).fetchall()
             inbox_rows = conn.execute(
                 "SELECT * FROM inbox_items ORDER BY sort_order, rowid"
+            ).fetchall()
+            template_rows = conn.execute(
+                "SELECT * FROM recurring_templates ORDER BY sort_order, rowid"
             ).fetchall()
             quick_row = conn.execute(
                 "SELECT value FROM settings WHERE key = 'quick'"
@@ -174,6 +206,8 @@ class Database:
                 recurrenceUntil=r["recurrence_until"],
                 seriesId=r["series_id"],
                 recurrenceDate=r["recurrence_date"],
+                recurringId=r["recurring_id"],
+                generatedDate=r["generated_date"],
                 createdAt=r["created_at"],
                 plannedStart=r["planned_start"],
                 plannedEnd=r["planned_end"],
@@ -199,6 +233,21 @@ class Database:
                     carried=bool(r["carried"]),
                 )
             )
+        recurring = [
+            RecurringTemplate(
+                id=r["id"],
+                title=r["title"],
+                notes=r["notes"],
+                importance=r["importance"],
+                urgency=r["urgency"],
+                priority=r["priority"],
+                monkey=r["monkey"],
+                advanceCount=r["advance_count"],
+                active=bool(r["active"]),
+                createdAt=r["created_at"],
+            )
+            for r in template_rows
+        ]
         inbox = [
             InboxItem(
                 id=r["id"],
@@ -218,6 +267,7 @@ class Database:
             version=3,
             settings=Settings(quick=quick),
             inboxItems=inbox,
+            recurringTemplates=recurring,
             projects=project_models,
             tasks=task_models,
             days=days,
@@ -232,6 +282,7 @@ class Database:
                 conn.execute("DELETE FROM tasks")
                 conn.execute("DELETE FROM projects")
                 conn.execute("DELETE FROM inbox_items")
+                conn.execute("DELETE FROM recurring_templates")
                 conn.execute("DELETE FROM settings")
 
                 for index, project in enumerate(state.projects):
@@ -258,9 +309,10 @@ class Database:
                         """INSERT INTO tasks
                         (id, project_id, title, notes, importance, urgency, priority,
                          status, monkey, recurrence, recurrence_until, series_id,
-                         recurrence_date, created_at, planned_start, planned_end,
+                         recurrence_date, recurring_id, generated_date,
+                         created_at, planned_start, planned_end,
                          actual_start, actual_end, total_minutes, sort_order)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             task.id,
                             task.projectId,
@@ -275,6 +327,8 @@ class Database:
                             task.recurrenceUntil,
                             task.seriesId,
                             task.recurrenceDate,
+                            task.recurringId,
+                            task.generatedDate,
                             task.createdAt,
                             task.plannedStart,
                             task.plannedEnd,
@@ -308,6 +362,26 @@ class Database:
                                 index,
                             ),
                         )
+                for index, tpl in enumerate(state.recurringTemplates):
+                    conn.execute(
+                        """INSERT INTO recurring_templates
+                        (id, title, notes, importance, urgency, priority, monkey,
+                         advance_count, active, created_at, sort_order)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            tpl.id,
+                            tpl.title,
+                            tpl.notes,
+                            tpl.importance.value,
+                            tpl.urgency.value,
+                            tpl.priority,
+                            tpl.monkey.value,
+                            tpl.advanceCount,
+                            1 if tpl.active else 0,
+                            tpl.createdAt,
+                            index,
+                        ),
+                    )
                 for index, item in enumerate(state.inboxItems):
                     conn.execute(
                         """INSERT INTO inbox_items

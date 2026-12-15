@@ -126,6 +126,17 @@
       "createdAt": "2026-12-03",
       "plannedStart": "2026-12-05",
       "plannedEnd": "2027-01-24"
+    },
+    {
+      "id": "recurring",
+      "title": "周期性任务",
+      "short": "周期任务",
+      "notes": "周期性任务模板默认每天生成一条任务，可设置提前生成条数；生成的任务是普通任务，可以排进今日计划并记录耗时。",
+      "status": "doing",
+      "createdAt": "2026-12-15",
+      "plannedStart": "",
+      "plannedEnd": "",
+      "inbox": false
     }
   ],
   "tasks": [
@@ -1264,5 +1275,19 @@
         }
       ]
     }
-  }
+  },
+  "recurringTemplates": [
+    {
+      "id": "rt-demo-1",
+      "title": "每日巡检记录",
+      "notes": "记录主机、服务巡检结果；异常项另建任务跟进。",
+      "importance": "important",
+      "urgency": "normal",
+      "priority": 2,
+      "monkey": "mine",
+      "advanceCount": 2,
+      "active": true,
+      "createdAt": "2026-12-15"
+    }
+  ]
 }

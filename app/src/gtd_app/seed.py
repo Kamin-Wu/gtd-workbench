@@ -28,11 +28,20 @@ def empty_state() -> AppState:
         createdAt=today_str(),
         inbox=True,
     )
+    recurring = Project(
+        id="recurring",
+        title="周期性任务",
+        short="周期任务",
+        notes="周期性任务模板默认每天生成一条任务，可设置提前生成条数；生成的任务是普通任务，可以排进今日计划并记录耗时。",
+        status=Status.doing,
+        createdAt=today_str(),
+    )
     return AppState(
         version=3,
         settings=Settings(quick=QuickDefaults(projectId="inbox", priority=3)),
         inboxItems=[],
-        projects=[inbox],
+        recurringTemplates=[],
+        projects=[inbox, recurring],
         tasks=[],
         days={},
     )

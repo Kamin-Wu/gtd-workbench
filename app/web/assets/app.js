@@ -88,6 +88,8 @@
     'folder-plus': '<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h4l2 2.5h6A2.5 2.5 0 0 1 20.5 10v7.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10Z"/><path d="M12 11.5v6M9 14.5h6"/>',
     'corner-down-left': '<path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="m9 11-4 4 4 4"/>',
     play: '<path d="M8 5.5v13l10-6.5L8 5.5Z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/>',
     alert: '<path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4M12 17h.01"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5"/>',
@@ -130,6 +132,7 @@
     pool_unplanned: { label: '工作池 · 计划外', short: '计划外', cls: 'unplanned' },
     adhoc: { label: '当天插入', short: '插入', cls: 'adhoc' }
   };
+  var RECURRING_PROJECT_ID = 'recurring';
   var RECURRENCE_INFO = {
     none: { label: '不重复', short: '' },
     daily: { label: '每天', short: '每天' },
@@ -285,12 +288,24 @@
     var projectTitle = e.target.closest('[data-project-title]');
     var projectShort = e.target.closest('[data-project-short]');
     var inboxTitle = e.target.closest('[data-inbox-title]');
-    if (!taskTitle && !projectTitle && !projectShort && !inboxTitle) return;
+    var recurringTitle = e.target.closest('[data-recurring-title]');
+    if (!taskTitle && !projectTitle && !projectShort && !inboxTitle && !recurringTitle) return;
     if (e.target.closest('.inline-input')) return;
     e.preventDefault();
     e.stopPropagation();
     clearDeferredOpen();
 
+    if (recurringTitle) {
+      var recurringId = recurringTitle.getAttribute('data-recurring-title');
+      var tpl = (Store.data.recurringTemplates || []).filter(function (t) { return t.id === recurringId; })[0];
+      if (!tpl) return;
+      startInlineEdit(recurringTitle, tpl.title, function (value) {
+        tpl.title = value;
+        Store.save();
+        render();
+      });
+      return;
+    }
     if (taskTitle) {
       var taskId = taskTitle.getAttribute('data-task-title');
       var task = Store.task(taskId);
@@ -371,16 +386,36 @@
     },
 
     ensureSettings: function () {
-      if (!Array.isArray(this.data.inboxItems)) this.data.inboxItems = [];
+      var changed = false;
+      if (!Array.isArray(this.data.inboxItems)) { this.data.inboxItems = []; changed = true; }
+      if (!Array.isArray(this.data.recurringTemplates)) { this.data.recurringTemplates = []; changed = true; }
       if (!this.data.settings) this.data.settings = {};
       if (!this.data.settings.quick) {
         this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine', recurrence: 'none' };
+        changed = true;
       }
-      if (!this.data.settings.quick.recurrence) this.data.settings.quick.recurrence = 'none';
+      if (!this.data.settings.quick.recurrence) { this.data.settings.quick.recurrence = 'none'; changed = true; }
       if (!this.project(this.data.settings.quick.projectId)) this.data.settings.quick.projectId = 'inbox';
       this.data.tasks.forEach(function (t) {
         if (!t.recurrence) t.recurrence = 'none';
       });
+      if (!this.project(RECURRING_PROJECT_ID)) {
+        var inboxIndex = -1;
+        this.data.projects.forEach(function (p, i) { if (p.inbox) inboxIndex = i; });
+        this.data.projects.splice(inboxIndex + 1, 0, {
+          id: RECURRING_PROJECT_ID,
+          title: '周期性任务',
+          short: '周期任务',
+          notes: '周期性任务模板默认每天生成一条任务，可设置提前生成条数；生成的任务是普通任务，可以排进今日计划并记录耗时。',
+          status: 'doing',
+          createdAt: todayStr(),
+          plannedStart: '',
+          plannedEnd: '',
+          inbox: false
+        });
+        changed = true;
+      }
+      if (changed) this.save();
     },
 
     save: function () {
@@ -668,7 +703,7 @@
       a.classList.toggle('active', a.dataset.nav === route);
     });
     var tcount = Store.tasksOfDay(ui.date).filter(function (e) { return !e.item.removed; }).length;
-    var pcount = Store.data.projects.filter(function (p) { return !p.inbox && projectIsActive(p); }).length;
+    var pcount = Store.data.projects.filter(function (p) { return !p.inbox && p.id !== RECURRING_PROJECT_ID && projectIsActive(p); }).length;
     var icount = (Store.data.inboxItems || []).length;
     var c0 = $('#count-inbox'), c1 = $('#count-today'), c2 = $('#count-pool');
     if (c0) c0.textContent = icount ? String(icount) : '';
@@ -756,9 +791,16 @@
       '</div>' +
       '<div class="ddl-items">' +
         overview.tasks.map(function (t) {
-          return '<button type="button" class="ddl-item" data-action="open-task" data-id="' + t.id + '">' +
-            '<span class="ddl-item-title">' + esc(t.title) + '</span>' + ddlBadge(t) +
-          '</button>';
+          return '<div class="ddl-item">' +
+            '<button type="button" class="ddl-item-main" data-action="open-task" data-id="' + t.id + '">' +
+              '<span class="ddl-item-title">' + esc(t.title) + '</span>' + ddlBadge(t) +
+            '</button>' +
+            (inToday(t.id)
+              ? '<span class="ddl-in">已在今日</span>'
+              : '<button type="button" class="ddl-add" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日">' +
+                  icon('plus') + '<span>今日</span>' +
+                '</button>') +
+          '</div>';
         }).join('') +
       '</div>' +
     '</div>';
@@ -769,10 +811,13 @@
     all.sort(function (a, b) { return a.plannedEnd.localeCompare(b.plannedEnd); });
     var rows = all.map(function (t) {
       var project = Store.project(t.projectId);
-      return '<div class="list-row" data-action="open-task" data-id="' + t.id + '">' +
-        '<span class="l-title">' + esc(t.title) + '</span>' +
+      return '<div class="list-row">' +
+        '<span class="l-title ddl-open" data-action="open-task" data-id="' + t.id + '">' + esc(t.title) + '</span>' +
         '<span class="l-side">' + esc(project ? project.short : '') + '</span>' +
         ddlBadge(t) + statusChip(t.status) +
+        (inToday(t.id)
+          ? '<span class="badge badge-soft">已在今日</span>'
+          : '<button type="button" class="btn btn-sm" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日">' + icon('plus') + ' 加入今日</button>') +
       '</div>';
     }).join('');
     openModal(
@@ -965,11 +1010,16 @@
     projects.sort(function (a, b) {
       if (a.inbox) return -1;
       if (b.inbox) return 1;
+      if (a.id === RECURRING_PROJECT_ID) return -1;
+      if (b.id === RECURRING_PROJECT_ID) return 1;
       return 0;
     });
 
     var project = Store.project(ui.projectId) || Store.project('inbox');
     var listHtml = projects.map(projectItem).join('') || '<div class="pi-empty">没有匹配的项目</div>';
+    if (project.id === RECURRING_PROJECT_ID) {
+      return viewRecurringProject(project, listHtml);
+    }
 
     var stats = Store.projectStats(project.id);
     var allTasks = Store.tasksOfProject(project.id);
@@ -1061,7 +1111,224 @@
       '</div>';
   }
 
+  function viewRecurringProject(project, listHtml) {
+    var templates = Store.data.recurringTemplates || [];
+    var activeCount = templates.filter(function (t) { return t.active; }).length;
+    var tasks = Store.tasksOfProject(RECURRING_PROJECT_ID).filter(function (t) { return t.recurringId; });
+    tasks.sort(function (a, b) {
+      var aa = isDone(a) ? 1 : 0, bb = isDone(b) ? 1 : 0;
+      if (aa !== bb) return aa - bb;
+      var ad = a.generatedDate || '9999-12-31';
+      var bd = b.generatedDate || '9999-12-31';
+      if (ad !== bd) return ad.localeCompare(bd);
+      return a.priority - b.priority;
+    });
+    var tplRows = templates.map(recurringTemplateRow).join('');
+    var taskRows = tasks.map(recurringTaskRow).join('');
+    var templateEmpty = '<div class="tpl-empty">' + icon('repeat') + '<p>还没有周期模板。创建一个，系统会每天自动生成一条任务。</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="new-recurring-template">新建周期模板</button></div>';
+    var taskEmpty = '<tr><td colspan="5"><div class="empty">' + icon('repeat') +
+      '<p>还没有生成任务</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-action="refresh-recurring">立即生成</button></div></td></tr>';
+
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>项目 · 工作池</h1>' +
+          '<p>周期性任务与「独立任务」同级：模板负责配置，任务按天自动生成。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn" data-action="new-task">' + icon('bolt') + ' 快速录入</button>' +
+          '<button type="button" class="btn btn-primary" data-action="new-recurring-template">' + icon('plus') + ' 新建周期模板</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="workspace">' +
+        '<aside class="card project-list">' +
+          '<div class="pl-head"><div class="search">' + icon('search') +
+            '<input id="project-search" type="search" placeholder="搜索项目 / 任务…" value="' + esc(ui.projectQuery || '') + '"></div></div>' +
+          '<div class="pl-items">' + listHtml + '</div>' +
+        '</aside>' +
+        '<section class="card project-panel recurring-panel">' +
+          '<div class="pp-head">' +
+            '<div class="pp-title"><div class="pp-eyebrow">特殊工作池 · 自动生成</div>' +
+              '<h2>周期性任务</h2>' +
+              '<div class="pp-meta"><span>模板 ' + templates.length + ' 个 · 启用 ' + activeCount + '</span>' +
+                '<span>待办 ' + tasks.filter(function (t) { return !isDone(t); }).length + ' 项</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="pp-actions">' +
+              '<button type="button" class="btn btn-sm" data-action="refresh-recurring" data-tip="按配置补齐今天起的生成任务">' + icon('rotate') + ' 刷新生成</button>' +
+              '<button type="button" class="btn btn-sm btn-primary" data-action="new-recurring-template">' + icon('plus') + ' 周期模板</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="project-notes">模板默认每天生成一条任务，任务名为「模板名称 · 日期」；可配置提前生成 1–31 条。生成的是普通任务，可加入今日、记录状态和耗时。</div>' +
+          '<div class="tpl-head"><h3>周期模板</h3><span>每天 · 自动生成</span></div>' +
+          '<div class="tpl-list">' + (tplRows || templateEmpty) + '</div>' +
+          '<div class="tpl-head" style="margin-top:18px"><h3>已生成任务</h3><span>共 ' + tasks.length + ' 条</span></div>' +
+          '<div class="table-scroll"><table class="grid recurring-tasks">' +
+            '<thead><tr><th>任务</th><th style="width:112px">生成日期</th><th style="width:96px">责任</th>' +
+              '<th style="width:108px">状态</th><th style="width:104px"></th></tr></thead>' +
+            '<tbody>' + (taskRows || taskEmpty) + '</tbody>' +
+          '</table></div>' +
+        '</section>' +
+      '</div>';
+  }
+
+  function recurringTemplateRow(tpl) {
+    var generated = recurringTemplateGeneratedCount(tpl.id);
+    return '<div class="tpl-row">' +
+      '<div class="tpl-main">' +
+        '<div class="tpl-title" data-recurring-title="' + tpl.id + '">' + esc(tpl.title) + '</div>' +
+        '<div class="tpl-meta"><span>每天</span><span>提前 ' + tpl.advanceCount + ' 条</span><span>已生成 ' + generated + ' 条</span>' +
+          (tpl.notes ? '<span class="task-note">' + esc(firstLine(tpl.notes)) + '</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<span class="badge ' + (tpl.active ? 'badge-rec' : 'badge-soft') + '">' + (tpl.active ? '启用' : '停用') + '</span>' +
+      '<div class="tpl-actions">' +
+        '<button type="button" class="btn btn-icon" data-action="edit-recurring-template" data-id="' + tpl.id + '" data-tip="编辑模板">' + icon('edit') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="toggle-recurring-template" data-id="' + tpl.id + '" data-tip="' + (tpl.active ? '暂停生成' : '启用生成') + '">' + (tpl.active ? icon('pause') : icon('play')) + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="delete-recurring-template" data-id="' + tpl.id + '" data-tip="删除模板（已生成任务保留）">' + icon('x') + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function recurringTaskRow(t) {
+    var done = isDone(t);
+    var actions = (done
+      ? '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>'
+      : '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日计划">' + icon('calendar-plus') + '</button>' +
+        '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>') +
+      '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>';
+    return '<tr class="' + (done ? 'row-done' : '') + '">' +
+      '<td class="cell-task"><div class="task-main" data-action="open-task" data-id="' + t.id + '">' +
+        '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
+        '<div class="task-meta">' + ddlBadge(t) + (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') + '</div>' +
+      '</div></td>' +
+      '<td class="cell-date">' + esc(t.generatedDate || '—') + '</td>' +
+      '<td>' + respSelect(t) + '</td>' +
+      '<td>' + statusSelect(t) + '</td>' +
+      '<td class="cell-actions">' + actions + '</td>' +
+    '</tr>';
+  }
+
+  function openRecurringTemplateForm(id) {
+    var editing = id ? (Store.data.recurringTemplates || []).filter(function (t) { return t.id === id; })[0] : null;
+    var q = quickQuad();
+    var tpl = editing || {
+      title: '', notes: '', importance: quick().importance, urgency: quick().urgency,
+      priority: quick().priority, monkey: quick().monkey, advanceCount: 1, active: true
+    };
+    var html = '<form id="recurring-template-form" autocomplete="off">' +
+      '<div class="modal-head"><div style="flex:1"><h2>' + (editing ? '编辑周期模板' : '新建周期模板') + '</h2>' +
+        '<p>每天自动生成任务，任务名为「名称 · 日期」，可提前生成多条。</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<div class="field"><label class="lbl" for="rt-title">模板名称</label>' +
+          '<input class="input" id="rt-title" name="title" value="' + esc(tpl.title) + '" placeholder="例如：每日巡检记录" required></div>' +
+        '<div class="field"><label class="lbl" for="rt-notes">说明 / 下一步</label>' +
+          '<textarea class="textarea" id="rt-notes" name="notes" style="min-height:90px">' + esc(tpl.notes) + '</textarea></div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl" for="rt-quad">四象限</label>' +
+            '<select class="select" id="rt-quad" name="quad">' +
+              ['q1', 'q2', 'q3', 'q4'].map(function (x) {
+                var tq = quadrantOf(tpl);
+                return '<option value="' + x + '"' + (x === tq ? ' selected' : '') + '>' + QUAD_INFO[x].label + '</option>';
+              }).join('') +
+            '</select></div>' +
+          '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
+            [1, 2, 3].map(function (p) {
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === tpl.priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
+            Object.keys(RESP_INFO).map(function (k) {
+              return '<label><input type="radio" name="monkey" value="' + k + '"' + (k === tpl.monkey ? ' checked' : '') + '><span>' + RESP_INFO[k].label + '</span></label>';
+            }).join('') +
+          '</div></div>' +
+          '<div class="field"><label class="lbl" for="rt-advance">提前生成条数</label>' +
+            '<input class="input" id="rt-advance" type="number" name="advanceCount" min="1" max="31" value="' + tpl.advanceCount + '">' +
+            '<p class="hintline">默认 1 条（今天）；填 2 会同时生成今天和明天。</p></div>' +
+        '</div>' +
+        '<label class="check-line"><input type="checkbox" name="active"' + (tpl.active ? ' checked' : '') + '> 启用自动生成</label>' +
+      '</div>' +
+      '<div class="modal-foot"><span class="muted">修改模板不会改写已生成的任务</span><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+        '<button type="submit" class="btn btn-primary">' + (editing ? '保存模板' : '创建并生成') + '</button></div>' +
+    '</form>';
+
+    openModal(html, {
+      onMount: function (root) {
+        var form = $('#recurring-template-form', root);
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var fd = new FormData(form);
+          var title = String(fd.get('title') || '').trim();
+          if (!title) { toast('模板名称不能为空'); return; }
+          var quad = fd.get('quad') || 'q2';
+          var advance = Math.max(1, Math.min(31, Number(fd.get('advanceCount')) || 1));
+          var target = editing;
+          if (!target) {
+            target = { id: uid('rt'), createdAt: todayStr() };
+            Store.data.recurringTemplates.push(target);
+          }
+          target.title = title;
+          target.notes = String(fd.get('notes') || '').trim();
+          target.importance = (quad === 'q1' || quad === 'q2') ? 'important' : 'normal';
+          target.urgency = (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal';
+          target.priority = Number(fd.get('priority')) || 3;
+          target.monkey = fd.get('monkey') || 'mine';
+          target.advanceCount = advance;
+          target.active = !!fd.get('active');
+          var added = ensureRecurringTasks();
+          Store.save();
+          closeModal();
+          render();
+          toast(editing ? '模板已保存' : ('模板已创建，生成 ' + added + ' 条任务'));
+        });
+        setTimeout(function () { $('#rt-title', root).focus(); }, 30);
+      }
+    });
+  }
+
+  function toggleRecurringTemplate(id) {
+    var tpl = (Store.data.recurringTemplates || []).filter(function (t) { return t.id === id; })[0];
+    if (!tpl) return;
+    tpl.active = !tpl.active;
+    if (tpl.active) ensureRecurringTasks();
+    Store.save();
+    render();
+    toast(tpl.active ? '已启用周期生成' : '已暂停周期生成');
+  }
+
+  function deleteRecurringTemplate(id) {
+    var tpl = (Store.data.recurringTemplates || []).filter(function (t) { return t.id === id; })[0];
+    if (!tpl) return;
+    confirmDialog('删除周期模板？', '已生成的任务会保留，只是不再自动生成新的任务。', '删除模板', function () {
+      Store.data.recurringTemplates = Store.data.recurringTemplates.filter(function (t) { return t.id !== id; });
+      Store.save();
+      render();
+      toast('模板已删除，已生成任务保留');
+    });
+  }
+
+  function refreshRecurringTasks() {
+    var added = ensureRecurringTasks();
+    Store.save();
+    render();
+    toast(added ? ('已生成 ' + added + ' 条任务') : '已是最新');
+  }
+
   function projectItem(p) {
+    if (p.id === RECURRING_PROJECT_ID) {
+      var templates = Store.data.recurringTemplates || [];
+      var activeTemplates = templates.filter(function (t) { return t.active; }).length;
+      var pending = Store.tasksOfProject(p.id).filter(function (t) { return !isDone(t); }).length;
+      return '<button type="button" class="project-item recurring' + (p.id === ui.projectId ? ' active' : '') + '" data-action="select-project" data-id="' + p.id + '">' +
+        '<div class="pi-top"><span class="pi-title">' + icon('repeat') + '周期性任务</span><span class="badge badge-soft">周期</span></div>' +
+        '<div class="pi-sub">周期模板与自动生成任务</div>' +
+        '<div class="pi-meta"><span>' + activeTemplates + ' 个模板</span><span>待办 ' + pending + ' 项</span></div>' +
+      '</button>';
+    }
     var st = Store.projectStats(p.id);
     return '<button type="button" class="project-item' + (p.id === ui.projectId ? ' active' : '') + (p.inbox ? ' inbox' : '') + '"' +
       ' draggable="true" data-drag-project="' + p.id + '" data-drop="project" data-project-id="' + p.id + '" data-action="select-project" data-id="' + p.id + '">' +
@@ -1453,8 +1720,14 @@
         '<p>快速录入栏的「重复」标签可循环切换，对下一条新任务生效；示例：每日巡检用「每天」，周报用「每周」。</p>' +
       '</div>' +
 
+      '<div class="card light"><h3>周期任务工作池（自动生成）</h3>' +
+        '<p>工作池左侧的「周期任务」和「独立任务」同级，用来管理周期模板。</p>' +
+        '<p>每个模板默认每天生成一条任务，任务名为「模板名称 · 日期」；可以配置提前生成 1–31 条（填 2 会生成今天和明天）。生成的是普通任务，会出现在卡片下方，也可以加入今日、完成和记录耗时。</p>' +
+        '<p>与普通任务的「重复」区别：普通任务重复是完成当次后生成下一次；周期模板是每天自动铺任务，适合固定日程。</p>' +
+      '</div>' +
+
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
-        '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。</p>' +
+        '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
         '<p>今日页右侧排序可切换「DDL 优先」；项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
       '</div>' +
 
@@ -1549,6 +1822,8 @@
       recurrenceUntil: opts.recurrenceUntil || '',
       seriesId: opts.seriesId || null,
       recurrenceDate: opts.recurrenceDate || null,
+      recurringId: opts.recurringId || null,
+      generatedDate: opts.generatedDate || null,
       createdAt: opts.createdAt || todayStr(),
       plannedStart: opts.plannedStart || '',
       plannedEnd: opts.plannedEnd || '',
@@ -1621,6 +1896,47 @@
 
   function completionMessage(next) {
     return next ? '已完成，下一次 ' + fmtShort(next.plannedEnd) + ' 已放入工作池' : '已完成';
+  }
+
+  function recurringTemplateGeneratedCount(templateId) {
+    return Store.data.tasks.filter(function (t) { return t.recurringId === templateId; }).length;
+  }
+
+  function ensureRecurringTasks() {
+    var today = todayStr();
+    var added = 0;
+    (Store.data.recurringTemplates || []).forEach(function (tpl) {
+      if (!tpl.active) return;
+      var count = Math.max(1, Math.min(31, Number(tpl.advanceCount) || 1));
+      for (var i = 0; i < count; i += 1) {
+        var date = addDaysStr(today, i);
+        var exists = Store.data.tasks.some(function (t) {
+          return t.recurringId === tpl.id && t.generatedDate === date;
+        });
+        if (exists) continue;
+        var task = newTaskRecord({
+          projectId: RECURRING_PROJECT_ID,
+          title: tpl.title + ' · ' + date,
+          notes: tpl.notes || '',
+          importance: tpl.importance,
+          urgency: tpl.urgency,
+          priority: tpl.priority,
+          monkey: tpl.monkey,
+          status: 'todo',
+          createdAt: today,
+          plannedEnd: date,
+          recurrence: 'none'
+        });
+        task.recurringId = tpl.id;
+        task.generatedDate = date;
+        task.seriesId = null;
+        task.recurrenceDate = null;
+        Store.data.tasks.unshift(task);
+        added += 1;
+      }
+    });
+    if (added) Store.save();
+    return added;
   }
 
   function togglePlanning() {
@@ -2676,6 +2992,7 @@
   async function performReset(mode) {
     try {
       await Store.reset(mode);
+      ensureRecurringTasks();
       ui.date = todayStr();
       ui.projectId = 'inbox';
       clearSelection();
@@ -2974,6 +3291,10 @@
     var task = Store.task(taskId);
     var project = Store.project(targetId);
     if (!task || !project) return;
+    if (targetId === RECURRING_PROJECT_ID && !task.recurringId) {
+      toast('周期性任务由模板生成，不能直接移入');
+      return;
+    }
     if (task.projectId === targetId) {
       toast('已经在「' + (project.short || project.title) + '」');
       return;
@@ -2986,6 +3307,10 @@
 
   function reorderProject(draggedId, targetId) {
     if (draggedId === targetId) return;
+    if (draggedId === RECURRING_PROJECT_ID || targetId === RECURRING_PROJECT_ID) {
+      toast('周期性任务固定在「独立任务」之后');
+      return;
+    }
     var draggedProject = Store.project(draggedId);
     if (draggedProject && draggedProject.inbox) { toast('「独立任务」空项目固定在顶部'); return; }
     var list = Store.data.projects;
@@ -3036,6 +3361,11 @@
       case 'new-inbox': openQuickCapture('inbox'); break;
       case 'new-project': openNewProject(); break;
       case 'new-project-task': openNewProjectTask(el.getAttribute('data-project')); break;
+      case 'new-recurring-template': openRecurringTemplateForm(); break;
+      case 'edit-recurring-template': openRecurringTemplateForm(id); break;
+      case 'toggle-recurring-template': toggleRecurringTemplate(id); break;
+      case 'delete-recurring-template': deleteRecurringTemplate(id); break;
+      case 'refresh-recurring': refreshRecurringTasks(); break;
       case 'inbox-clarify': openInboxClarify(id); break;
       case 'inbox-project': convertInboxToProject(id); break;
       case 'inbox-edit': openInboxEdit(id); break;
@@ -3074,6 +3404,7 @@
         } else {
           toast('已经在今日计划中了');
         }
+        closeModal();
         render();
         break;
       }
@@ -3311,6 +3642,7 @@
   async function init() {
     try {
       await Store.load();
+      ensureRecurringTasks();
     } catch (err) {
       showLoadError(err);
       return;
@@ -3333,6 +3665,7 @@
               var state = await window.GTD_API.importState(parsed);
               Store.data = state;
               Store.ensureSettings();
+              ensureRecurringTasks();
               ui.date = todayStr();
               ui.projectId = 'inbox';
               clearSelection();
@@ -3376,6 +3709,19 @@
     document.addEventListener('drop', onDrop);
     document.addEventListener('dragend', cleanupDrag);
     document.addEventListener('dblclick', onInlineDblClick);
+    function refreshRecurringTasks() {
+      var added = ensureRecurringTasks();
+      if (added) render();
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) refreshRecurringTasks();
+    });
+    window.addEventListener('focus', refreshRecurringTasks);
+    setInterval(function () {
+      if (document.hidden) return;
+      var added = ensureRecurringTasks();
+      if (added) render();
+    }, 5 * 60 * 1000);
     window.addEventListener('pagehide', function () {
       if (window.GTD_API && (Store._saving || Store._dirty)) window.GTD_API.beacon(Store.data);
     });

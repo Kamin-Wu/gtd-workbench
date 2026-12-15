@@ -46,6 +46,14 @@ class Disposition(str, Enum):
     carried = "carried"
 
 
+class Recurrence(str, Enum):
+    none = "none"
+    daily = "daily"
+    weekdays = "weekdays"
+    weekly = "weekly"
+    monthly = "monthly"
+
+
 def _validate_date(value: str) -> str:
     if value and not DATE_RE.match(value):
         raise ValueError(f"expected YYYY-MM-DD, got {value!r}")
@@ -89,6 +97,10 @@ class Task(BaseModel):
     priority: int = Field(default=3, ge=1, le=3)
     status: Status = Status.todo
     monkey: Monkey = Monkey.mine
+    recurrence: Recurrence = Recurrence.none
+    recurrenceUntil: Optional[str] = None
+    seriesId: Optional[str] = None
+    recurrenceDate: Optional[str] = None
     createdAt: str = ""
     plannedStart: str = ""
     plannedEnd: str = ""
@@ -100,6 +112,11 @@ class Task(BaseModel):
     @classmethod
     def check_date(cls, value: str) -> str:
         return _validate_date(value)
+
+    @field_validator("recurrenceUntil", "recurrenceDate")
+    @classmethod
+    def check_recurrence_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_date(value) if value else value
 
     @field_validator("actualStart", "actualEnd")
     @classmethod
@@ -164,6 +181,7 @@ class QuickDefaults(BaseModel):
     urgency: Urgency = Urgency.normal
     priority: int = Field(default=3, ge=1, le=3)
     monkey: Monkey = Monkey.mine
+    recurrence: Recurrence = Recurrence.none
 
 
 class Settings(BaseModel):

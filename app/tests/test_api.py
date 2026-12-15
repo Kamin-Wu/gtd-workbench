@@ -133,3 +133,50 @@ def test_demo_planning_state(client: TestClient) -> None:
     state = client.get("/api/state").json()
     closed = [d for d, plan in state["days"].items() if plan.get("planningClosedAt")]
     assert closed, "demo seed should include at least one closed planning day"
+
+
+def test_recurrence_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-recur",
+            "projectId": "inbox",
+            "title": "每日检查告警",
+            "importance": "important",
+            "urgency": "urgent",
+            "priority": 2,
+            "status": "todo",
+            "monkey": "mine",
+            "recurrence": "daily",
+            "recurrenceUntil": "2026-12-31",
+            "seriesId": "t-recur",
+            "recurrenceDate": "2026-12-15",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    task = client.get("/api/state").json()["tasks"][0]
+    assert task["recurrence"] == "daily"
+    assert task["seriesId"] == "t-recur"
+    assert task["recurrenceDate"] == "2026-12-15"
+    assert task["recurrenceUntil"] == "2026-12-31"
+
+
+def test_recurrence_validation(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-bad-recur",
+            "projectId": "inbox",
+            "title": "bad",
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "todo",
+            "monkey": "mine",
+            "recurrence": "hourly",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    assert client.put("/api/state", json=state).status_code == 422

@@ -891,3 +891,13 @@ body.is-dragging .project-item { outline: 1px dashed #dbe3f8; }
   height: 34px; padding: 0 16px; border: 0; border-radius: 9px;
   background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
 }
+
+/* ==========================================================================
+   周期任务
+   ========================================================================== */
+.badge-rec { background: #eef2ff; color: #2c46b8; }
+.chip-btn.rec-none { background: #f1f3f7; color: #687385; }
+.chip-btn.rec-daily { background: #eef2ff; color: #2c46b8; }
+.chip-btn.rec-weekdays { background: #e6f5f2; color: #0f766e; }
+.chip-btn.rec-weekly { background: #fff4e2; color: #b45309; }
+.chip-btn.rec-monthly { background: #f4ecff; color: #7c3aed; }

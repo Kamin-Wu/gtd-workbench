@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     priority INTEGER NOT NULL DEFAULT 3,
     status TEXT NOT NULL,
     monkey TEXT NOT NULL DEFAULT 'mine',
+    recurrence TEXT NOT NULL DEFAULT 'none',
+    recurrence_until TEXT,
+    series_id TEXT,
+    recurrence_date TEXT,
     created_at TEXT NOT NULL DEFAULT '',
     planned_start TEXT NOT NULL DEFAULT '',
     planned_end TEXT NOT NULL DEFAULT '',
@@ -103,9 +107,23 @@ class Database:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA)
+            self._migrate(conn)
             conn.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '1')"
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2')"
             )
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}
+        additions = {
+            "recurrence": "TEXT NOT NULL DEFAULT 'none'",
+            "recurrence_until": "TEXT",
+            "series_id": "TEXT",
+            "recurrence_date": "TEXT",
+        }
+        for name, ddl in additions.items():
+            if name not in columns:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id)")
 
     # -- state --------------------------------------------------------------
     def load_state(self) -> Optional[AppState]:
@@ -152,6 +170,10 @@ class Database:
                 priority=r["priority"],
                 status=r["status"],
                 monkey=r["monkey"],
+                recurrence=r["recurrence"],
+                recurrenceUntil=r["recurrence_until"],
+                seriesId=r["series_id"],
+                recurrenceDate=r["recurrence_date"],
                 createdAt=r["created_at"],
                 plannedStart=r["planned_start"],
                 plannedEnd=r["planned_end"],
@@ -235,9 +257,10 @@ class Database:
                     conn.execute(
                         """INSERT INTO tasks
                         (id, project_id, title, notes, importance, urgency, priority,
-                         status, monkey, created_at, planned_start, planned_end,
+                         status, monkey, recurrence, recurrence_until, series_id,
+                         recurrence_date, created_at, planned_start, planned_end,
                          actual_start, actual_end, total_minutes, sort_order)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             task.id,
                             task.projectId,
@@ -248,6 +271,10 @@ class Database:
                             task.priority,
                             task.status.value,
                             task.monkey.value,
+                            task.recurrence.value,
+                            task.recurrenceUntil,
+                            task.seriesId,
+                            task.recurrenceDate,
                             task.createdAt,
                             task.plannedStart,
                             task.plannedEnd,

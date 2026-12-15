@@ -130,6 +130,60 @@
     pool_unplanned: { label: '工作池 · 计划外', short: '计划外', cls: 'unplanned' },
     adhoc: { label: '当天插入', short: '插入', cls: 'adhoc' }
   };
+  var RECURRENCE_INFO = {
+    none: { label: '不重复', short: '' },
+    daily: { label: '每天', short: '每天' },
+    weekdays: { label: '每个工作日', short: '工作日' },
+    weekly: { label: '每周', short: '每周' },
+    monthly: { label: '每月', short: '每月' }
+  };
+
+  function recurrenceOptions(selected) {
+    return Object.keys(RECURRENCE_INFO).map(function (key) {
+      return '<option value="' + key + '"' + (key === selected ? ' selected' : '') + '>' + RECURRENCE_INFO[key].label + '</option>';
+    }).join('');
+  }
+
+  function recurrenceBadge(task) {
+    if (!task.recurrence || task.recurrence === 'none') return '';
+    var info = RECURRENCE_INFO[task.recurrence];
+    if (!info) return '';
+    return '<span class="badge badge-rec" title="周期任务">' + info.short + '</span>';
+  }
+
+  function nextRecurrenceDate(anchor, rule, afterDate) {
+    var base = new Date((anchor || todayStr()) + 'T00:00:00');
+    if (isNaN(base.getTime())) base = new Date(todayStr() + 'T00:00:00');
+    var after = new Date((afterDate || todayStr()) + 'T00:00:00');
+    var d = new Date(base.getTime());
+    var guard = 0;
+    if (rule === 'daily') {
+      do { d.setDate(d.getDate() + 1); } while (d <= after && guard++ < 400);
+      return fmtDate(d);
+    }
+    if (rule === 'weekdays') {
+      do {
+        do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6);
+      } while (d <= after && guard++ < 400);
+      return fmtDate(d);
+    }
+    if (rule === 'weekly') {
+      do { d.setDate(d.getDate() + 7); } while (d <= after && guard++ < 400);
+      return fmtDate(d);
+    }
+    if (rule === 'monthly') {
+      var day = base.getDate();
+      var steps = 1;
+      do {
+        d = new Date(base.getFullYear(), base.getMonth() + steps, 1);
+        var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+        d.setDate(Math.min(day, last));
+        steps += 1;
+      } while (d <= after && guard++ < 400);
+      return fmtDate(d);
+    }
+    return null;
+  }
 
   function isActive(t) { return ACTIVE.indexOf(t.status) !== -1; }
   function isDone(t) { return t.status === 'done' || t.status === 'closed'; }
@@ -179,9 +233,13 @@
       if (!Array.isArray(this.data.inboxItems)) this.data.inboxItems = [];
       if (!this.data.settings) this.data.settings = {};
       if (!this.data.settings.quick) {
-        this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine' };
+        this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine', recurrence: 'none' };
       }
+      if (!this.data.settings.quick.recurrence) this.data.settings.quick.recurrence = 'none';
       if (!this.project(this.data.settings.quick.projectId)) this.data.settings.quick.projectId = 'inbox';
+      this.data.tasks.forEach(function (t) {
+        if (!t.recurrence) t.recurrence = 'none';
+      });
     },
 
     save: function () {
@@ -300,6 +358,9 @@
       q.priority = q.priority === 1 ? 2 : q.priority === 2 ? 3 : 1;
     } else if (field === 'resp') {
       q.monkey = q.monkey === 'mine' ? 'assist' : q.monkey === 'assist' ? 'assist_blocked' : 'mine';
+    } else if (field === 'recurrence') {
+      var recOrder = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
+      q.recurrence = recOrder[(recOrder.indexOf(q.recurrence || 'none') + 1) % recOrder.length];
     }
     Store.save();
   }
@@ -389,6 +450,7 @@
         quickChip('quad', QUAD_INFO[quickQuad()].label, 'q-' + quickQuad()) +
         quickChip('prio', '优先级 ' + PRIORITY_LABEL[q.priority], 'p-' + q.priority) +
         quickChip('resp', '责任 ' + RESP_INFO[q.monkey].short, 'resp-' + RESP_INFO[q.monkey].cls) +
+        quickChip('recurrence', '重复 ' + ((q.recurrence && q.recurrence !== 'none') ? RECURRENCE_INFO[q.recurrence].label : '不重复'), 'rec-' + (q.recurrence || 'none')) +
         '<button type="button" class="btn btn-sm btn-ghost" data-action="paste-import">' + icon('clipboard') + ' 批量粘贴</button>' +
       '</div>' +
     '</div>';
@@ -617,7 +679,7 @@
     return '<tr class="' + (done ? 'row-done' : '') + '">' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' + sourceBadge(entry.item.source) +
+        '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) +
           (entry.item.carried ? '<span class="badge badge-soft">顺延</span>' : '') +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
         '</div></div></td>' +
@@ -762,7 +824,7 @@
       '<td class="cell-check"><input type="checkbox" class="row-check" data-check-id="' + t.id + '"' + (selected ? ' checked' : '') + ' aria-label="选择任务"></td>' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' +
+        '<div class="task-meta">' + recurrenceBadge(t) +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
           (t.totalMinutes ? '<span>累计 ' + minutesText(t.totalMinutes) + '</span>' : '') +
           (t.plannedEnd ? '<span class="badge badge-soft">截止 ' + fmtShort(t.plannedEnd) + '</span>' : '') +
@@ -1120,6 +1182,12 @@
         '</div>' +
       '</div>' +
 
+      '<div class="card light"><h3>周期任务</h3>' +
+        '<p>在任务详情或新建行动项里把「重复」设为 <b>每天 / 每个工作日 / 每周 / 每月</b>，可以加一个「重复截止日期」。</p>' +
+        '<p>完成任务后，下一次会自动放进工作池，日期按规则向后推；如果已过期，会自动滚到下一个未来日期，不会生成过去日期。</p>' +
+        '<p>快速录入栏的「重复」标签可循环切换，对下一条新任务生效；示例：每日巡检用「每天」，周报用「每周」。</p>' +
+      '</div>' +
+
       '<div class="card light"><h3>数据与备份</h3>' +
         '<p>数据保存在本机 SQLite：<code>~/Library/Application Support/GTD Workbench/gtd.sqlite</code>，修改自动保存。</p>' +
         '<p>左下角「数据管理」可导出 JSON 备份、导入备份、清空数据或载入演示数据。建议定期导出备份。</p>' +
@@ -1197,7 +1265,7 @@
 
   function newTaskRecord(opts) {
     var q = quick();
-    return {
+    var task = {
       id: uid('t'),
       projectId: opts.projectId || q.projectId,
       title: opts.title,
@@ -1207,6 +1275,10 @@
       priority: Number(opts.priority) || q.priority || 3,
       status: opts.status || 'todo',
       monkey: opts.monkey || q.monkey || 'mine',
+      recurrence: opts.recurrence || q.recurrence || 'none',
+      recurrenceUntil: opts.recurrenceUntil || '',
+      seriesId: opts.seriesId || null,
+      recurrenceDate: opts.recurrenceDate || null,
       createdAt: opts.createdAt || todayStr(),
       plannedStart: opts.plannedStart || '',
       plannedEnd: opts.plannedEnd || '',
@@ -1214,6 +1286,11 @@
       actualEnd: opts.actualEnd || null,
       totalMinutes: Number(opts.totalMinutes) || 0
     };
+    if (task.recurrence && task.recurrence !== 'none') {
+      task.seriesId = task.seriesId || task.id;
+      task.recurrenceDate = task.recurrenceDate || task.plannedEnd || task.createdAt;
+    }
+    return task;
   }
 
   function createQuickTask(opts) {
@@ -1223,6 +1300,57 @@
     if (opts.addToday) addTaskToDay(task.id, todayStr(), 'adhoc');
     Store.save();
     return task;
+  }
+
+  function createNextOccurrence(task) {
+    if (!task.recurrence || task.recurrence === 'none') return null;
+    var anchor = task.recurrenceDate || task.plannedEnd || task.createdAt || todayStr();
+    var nextDate = nextRecurrenceDate(anchor, task.recurrence, todayStr());
+    if (!nextDate) return null;
+    if (task.recurrenceUntil && nextDate > task.recurrenceUntil) return null;
+    var seriesId = task.seriesId || task.id;
+    var exists = Store.data.tasks.some(function (t) {
+      return t.seriesId === seriesId && t.recurrenceDate === nextDate;
+    });
+    if (exists) return null;
+    var copy = {
+      id: uid('t'),
+      projectId: task.projectId,
+      title: task.title,
+      notes: task.notes || '',
+      importance: task.importance,
+      urgency: task.urgency,
+      priority: task.priority,
+      status: 'todo',
+      monkey: task.monkey,
+      recurrence: task.recurrence,
+      recurrenceUntil: task.recurrenceUntil || '',
+      seriesId: seriesId,
+      recurrenceDate: nextDate,
+      createdAt: todayStr(),
+      plannedStart: '',
+      plannedEnd: nextDate,
+      actualStart: null,
+      actualEnd: null,
+      totalMinutes: 0
+    };
+    Store.data.tasks.unshift(copy);
+    return copy;
+  }
+
+  function completeTask(task) {
+    var wasDone = isDone(task);
+    if (!task.seriesId && task.recurrence && task.recurrence !== 'none') task.seriesId = task.id;
+    if (!task.recurrenceDate && task.recurrence && task.recurrence !== 'none') {
+      task.recurrenceDate = task.plannedEnd || task.createdAt || todayStr();
+    }
+    setStatus(task, 'done');
+    if (wasDone) return null;
+    return createNextOccurrence(task);
+  }
+
+  function completionMessage(next) {
+    return next ? '已完成，下一次 ' + fmtShort(next.plannedEnd) + ' 已放入工作池' : '已完成';
   }
 
   function togglePlanning() {
@@ -1312,7 +1440,14 @@
               '<div class="field"><label class="lbl">创建日期</label>' +
                 '<input class="input" type="date" value="' + t.createdAt + '" disabled></div>' +
             '</div>' +
+            '<div class="field-row">' +
+              '<div class="field"><label class="lbl" for="dt-recurrence">重复</label>' +
+                '<select class="select" id="dt-recurrence" name="recurrence">' + recurrenceOptions(t.recurrence || 'none') + '</select></div>' +
+              '<div class="field"><label class="lbl">重复截止日期</label>' +
+                '<input class="input" type="date" name="recurrenceUntil" value="' + (t.recurrenceUntil || '') + '"></div>' +
+            '</div>' +
             '<div class="drawer-meta">' +
+              '<div class="kv"><span class="k">重复</span><span class="v">' + ((t.recurrence && t.recurrence !== 'none') ? (RECURRENCE_INFO[t.recurrence].label + (t.recurrenceUntil ? ' · 至 ' + t.recurrenceUntil : '')) : '不重复') + '</span></div>' +
               '<div class="kv"><span class="k">累计耗时</span><span class="v">' + (minutesText(t.totalMinutes) || '0 分钟') + '</span></div>' +
               '<div class="kv"><span class="k">实际开始</span><span class="v">' + (t.actualStart || '—') + '</span></div>' +
               '<div class="kv"><span class="k">实际完成</span><span class="v">' + (t.actualEnd || '—') + '</span></div>' +
@@ -1370,8 +1505,18 @@
     t.monkey = fd.get('monkey') || 'mine';
     t.plannedStart = fd.get('plannedStart') || '';
     t.plannedEnd = fd.get('plannedEnd') || '';
+    t.recurrence = fd.get('recurrence') || 'none';
+    t.recurrenceUntil = fd.get('recurrenceUntil') || '';
+    if (t.recurrence !== 'none') {
+      if (!t.seriesId) t.seriesId = t.id;
+      if (t.plannedEnd) t.recurrenceDate = t.plannedEnd;
+      else if (!t.recurrenceDate) t.recurrenceDate = t.createdAt || todayStr();
+    }
     var status = fd.get('status');
-    if (status !== t.status) setStatus(t, status);
+    if (status !== t.status) {
+      if (status === 'done') completeTask(t);
+      else setStatus(t, status);
+    }
     Store.save();
     closeDrawer();
     toast('已保存');
@@ -1513,6 +1658,7 @@
             '<button type="button" class="chip-btn q-' + quickQuad() + '" data-capture-chip="quad" data-tip="切换四象限，下一条沿用">' + QUAD_INFO[quickQuad()].label + '</button>' +
             '<button type="button" class="chip-btn p-' + quick().priority + '" data-capture-chip="prio" data-tip="切换优先级">优先级 ' + PRIORITY_LABEL[quick().priority] + '</button>' +
             '<button type="button" class="chip-btn resp-' + RESP_INFO[quick().monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[quick().monkey].short + '</button>' +
+            '<button type="button" class="chip-btn rec-' + (quick().recurrence || 'none') + '" data-capture-chip="recurrence" data-tip="切换重复规则，仅对任务生效">重复 ' + ((quick().recurrence && quick().recurrence !== 'none') ? RECURRENCE_INFO[quick().recurrence].label : '不重复') + '</button>' +
           '</div></div>' +
         '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充备注</button>' +
         '<div class="field" id="qc-notes-wrap" style="display:none;margin-top:10px">' +
@@ -1555,6 +1701,9 @@
           chip = form.querySelector('[data-capture-chip="resp"]');
           chip.className = 'chip-btn resp-' + RESP_INFO[quick().monkey].cls;
           chip.textContent = '责任 ' + RESP_INFO[quick().monkey].short;
+          chip = form.querySelector('[data-capture-chip="recurrence"]');
+          chip.className = 'chip-btn rec-' + (quick().recurrence || 'none');
+          chip.textContent = '重复 ' + ((quick().recurrence && quick().recurrence !== 'none') ? RECURRENCE_INFO[quick().recurrence].label : '不重复');
         }
 
         form.addEventListener('change', function (e) {
@@ -1663,6 +1812,12 @@
           '<div class="field"><label class="lbl">计划完成日期</label>' +
             '<input class="input" type="date" name="plannedEnd"></div>' +
         '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">重复</label>' +
+            '<select class="select" name="recurrence">' + recurrenceOptions('none') + '</select></div>' +
+          '<div class="field"><label class="lbl">重复截止日期</label>' +
+            '<input class="input" type="date" name="recurrenceUntil"></div>' +
+        '</div>' +
         '<label class="check-line"><input type="checkbox" name="addToday"> 同时加入今日计划（记为「当天插入」）</label>' +
       '</div>' +
       '<div class="modal-foot"><span class="muted">澄清后收集项会从收集箱移除</span><span class="spacer"></span>' +
@@ -1688,7 +1843,9 @@
             priority: Number(fd.get('priority')) || 3,
             monkey: fd.get('monkey') || 'mine',
             status: 'todo',
-            plannedEnd: fd.get('plannedEnd') || ''
+            plannedEnd: fd.get('plannedEnd') || '',
+            recurrence: fd.get('recurrence') || 'none',
+            recurrenceUntil: fd.get('recurrenceUntil') || ''
           });
           Store.data.tasks.unshift(task);
           if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
@@ -1816,6 +1973,12 @@
           '<div class="field"><label class="lbl">计划开始日期</label><input class="input" type="date" name="plannedStart"></div>' +
           '<div class="field"><label class="lbl">计划完成日期</label><input class="input" type="date" name="plannedEnd"></div>' +
         '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label class="lbl">重复</label>' +
+            '<select class="select" name="recurrence">' + recurrenceOptions('none') + '</select></div>' +
+          '<div class="field"><label class="lbl">重复截止日期</label>' +
+            '<input class="input" type="date" name="recurrenceUntil"></div>' +
+        '</div>' +
       '</div>' +
       '<div class="modal-foot"><span class="muted">创建后可在表格里直接微调</span><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
@@ -1841,7 +2004,9 @@
             monkey: fd.get('monkey') || 'mine',
             status: 'todo',
             plannedStart: fd.get('plannedStart') || '',
-            plannedEnd: fd.get('plannedEnd') || ''
+            plannedEnd: fd.get('plannedEnd') || '',
+            recurrence: fd.get('recurrence') || 'none',
+            recurrenceUntil: fd.get('recurrenceUntil') || ''
           });
           Store.data.tasks.unshift(task);
           if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
@@ -2117,7 +2282,8 @@
             var t = newTaskRecord({
               title: title, projectId: projectId,
               importance: attrs.importance, urgency: attrs.urgency,
-              priority: attrs.priority, monkey: attrs.monkey
+              priority: attrs.priority, monkey: attrs.monkey,
+              recurrence: 'none'
             });
             Store.data.tasks.unshift(t);
             if (addToday) addTaskToDay(t.id, todayStr(), 'adhoc');
@@ -2632,7 +2798,12 @@
       }
       case 'complete-task': {
         var t = Store.task(id);
-        if (t) { setStatus(t, 'done'); Store.save(); toast('已完成'); render(); }
+        if (t) {
+          var next = completeTask(t);
+          Store.save();
+          toast(completionMessage(next));
+          render();
+        }
         break;
       }
       case 'reopen-task': {
@@ -2692,7 +2863,13 @@
         break;
       case 'drawer-complete': {
         var d = Store.task(ui.drawerTask);
-        if (d) { setStatus(d, 'done'); Store.save(); closeDrawer(); toast('已完成'); render(); }
+        if (d) {
+          var next = completeTask(d);
+          Store.save();
+          closeDrawer();
+          toast(completionMessage(next));
+          render();
+        }
         break;
       }
       case 'drawer-close-task': {
@@ -2727,7 +2904,17 @@
     var el = e.target;
     if (el.matches('select[data-action="set-status"]')) {
       var t = Store.task(el.getAttribute('data-id'));
-      if (t) { setStatus(t, el.value); Store.save(); toast('状态已更新为「' + STATUS[t.status].label + '」'); render(); }
+      if (t) {
+        var next = null;
+        if (el.value === 'done') {
+          next = completeTask(t);
+        } else {
+          setStatus(t, el.value);
+        }
+        Store.save();
+        toast(next ? completionMessage(next) : ('状态已更新为「' + STATUS[t.status].label + '」'));
+        render();
+      }
       return;
     }
     if (el.matches('select[data-action="set-quad"]')) {
@@ -2772,7 +2959,10 @@
         if (!task) return;
         if (field === 'quad') setQuadrant(task, el.value);
         else if (field === 'prio') task.priority = Number(el.value) || 3;
-        else if (field === 'status') setStatus(task, el.value);
+        else if (field === 'status') {
+          if (el.value === 'done') completeTask(task);
+          else setStatus(task, el.value);
+        }
         else if (field === 'resp') task.monkey = el.value;
       });
       Store.save();

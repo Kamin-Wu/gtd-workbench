@@ -518,7 +518,10 @@
       "plannedEnd": "",
       "actualStart": "2026-12-05 09:00",
       "actualEnd": "2026-12-05 15:00",
-      "totalMinutes": 60
+      "totalMinutes": 60,
+      "recurrence": "weekly",
+      "seriesId": "p6-1",
+      "recurrenceDate": "2026-12-15"
     },
     {
       "id": "p6-2",
@@ -705,7 +708,10 @@
       "plannedEnd": "",
       "actualStart": "2026-11-15 09:10",
       "actualEnd": null,
-      "totalMinutes": 260
+      "totalMinutes": 260,
+      "recurrence": "daily",
+      "seriesId": "i1",
+      "recurrenceDate": "2026-12-15"
     },
     {
       "id": "i2",

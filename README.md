@@ -59,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 
 产物：`app/dist/GTD-Workbench-win-x64-portable.zip`；解压即用、无需 admin。WebView2 缺失时自动降级浏览器模式。
 
-详见 [Windows 版构建与使用](docs/04-Windows版构建与使用.md)。
+构建失败时会自动上传 `GTD-Workbench-Windows-diagnostics`（`runtime.log` / `error.log` / `smoke-test.log`）。详见 [Windows 版构建与使用](docs/04-Windows版构建与使用.md)。
 
 ## 构建 macOS 应用
 

@@ -94,6 +94,12 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - 图标：`assets/app.ico`。
 - 包含：`web/`、`assets/`（含演示数据）、Python 运行时、FastAPI、uvicorn、pywebview、pythonnet/clr。
 - 自检：打包后运行 `GTD Workbench.exe --smoke-test`，验证 API、静态 UI、状态接口。
+- windowed exe 没有控制台，因此启动器把自检结果和启动过程写入数据目录：
+  - `smoke-test.log`：`OK port=...` 或 `FAIL ...`
+  - `runtime.log`：启动过程里程碑（锁、建 app、端口、health、自检、退出）
+  - `error.log`：异常堆栈
+- 构建脚本用 180 秒 watchdog 等待自检进程；超时或非零退出会打印并保留上述日志（同时上传为 `GTD-Workbench-Windows-diagnostics` artifact），不会像之前那样挂 6 小时。
+- workflow 设置了 20 分钟 job 超时、15 分钟构建步骤超时，失败后自动上传诊断日志。
 - 构建脚本会为便携数据目录放 `data/README.txt`，确保 zip 解压后存在可写 `data/`。
 
 ## 6. 功能一致性清单
@@ -134,3 +140,18 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - **备份下载**：WebView2 的下载行为需要实测；若不可用，改为 pywebview 原生文件对话框。
 - **CI 首次构建**：pywebview/pythonnet 的 PyInstaller 隐藏依赖需要在 Windows 首次构建时根据日志修正。
 - **无 Windows 构建环境时**：只能准备代码和 CI，无法在 macOS 上产出 exe。
+
+## 9. 已知问题与排查记录
+
+### 2026-12-15 首次构建：自检挂起 6 小时
+
+- 现象：PyInstaller 构建成功（约 1 分钟），随后打包产物 `--smoke-test` 不退出且无输出；job 挂到 6 小时上限被自动取消，zip 未上传。
+- 原因：exe 是 `--windowed`，没有控制台；脚本用 `Start-Process -Wait` 无限等待，且启动失败时可能弹出 CI 上不可见的 Windows 消息框。旧版脚本也没有捕获 `error.log`。
+- 修复（2026-12-17）：
+  - 启动器把启动过程写入 `runtime.log`，异常写入 `error.log`；`--smoke-test` 结果写入 `smoke-test.log`
+  - windowed 模式下把 stdout/stderr 重定向到 `runtime.log`
+  - `--smoke-test` / `--no-window` 不再弹出消息框、不抢占单实例锁
+  - `run_app.py` 捕获入口级异常写 `error.log`，避免 PyInstaller 错误弹窗阻塞
+  - 构建脚本 180 秒 watchdog、失败时打印并保留诊断日志
+  - workflow 20 分钟超时 + 失败时上传诊断 artifact
+- 后续：如果再次失败，直接看 `GTD-Workbench-Windows-diagnostics` 里的 `runtime.log` 最后几行。

@@ -50,24 +50,97 @@ $AppDir = Join-Path $Root "dist\GTD Workbench"
 $Exe = Join-Path $AppDir "GTD Workbench.exe"
 if (-not (Test-Path $Exe)) { throw "GTD Workbench.exe was not produced" }
 
-# Smoke test the packaged app before zipping it. Use a temp data directory so
-# the portable data/ folder shipped to users stays empty.
-$SmokeData = Join-Path $env:TEMP "gtd-workbench-smoke"
-Remove-Item -Recurse -Force $SmokeData -ErrorAction SilentlyContinue
-$env:GTD_DATA_DIR = $SmokeData
-$proc = Start-Process -FilePath $Exe -ArgumentList "--smoke-test" -Wait -PassThru
-Remove-Item Env:GTD_DATA_DIR -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force $SmokeData -ErrorAction SilentlyContinue
-if ($proc.ExitCode -ne 0) { throw "packaged smoke test failed with exit code $($proc.ExitCode)" }
+# ---------------------------------------------------------------------------
+# Smoke test the packaged app before zipping it.
+#
+# The exe is built with --windowed, so it has no console and CI cannot see its
+# output. The launcher therefore writes smoke-test.log / runtime.log / error.log
+# into the data directory. Watchdog the process so a hung windowed exe cannot
+# block the job for hours; on failure print and preserve the diagnostics.
+# ---------------------------------------------------------------------------
+$LogDir = Join-Path $Root "dist\build-logs"
+New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+$SmokeData = Join-Path $env:TEMP ("gtd-workbench-smoke-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $SmokeData -Force | Out-Null
 
-# Portable data directory + instructions.
+function Get-SmokeDiagnostics {
+    foreach ($name in @("smoke-test.log", "runtime.log", "error.log")) {
+        $path = Join-Path $SmokeData $name
+        if (Test-Path $path) {
+            Write-Host "----- $name -----"
+            Get-Content $path -Tail 100 | ForEach-Object { Write-Host $_ }
+            Copy-Item $path (Join-Path $LogDir $name) -Force
+        }
+    }
+    Write-Host "----- process list -----"
+    Get-Process "GTD Workbench" -ErrorAction SilentlyContinue | ForEach-Object {
+        Write-Host ("pid={0} name={1} started={2}" -f $_.Id, $_.ProcessName, $_.StartTime)
+    }
+}
+
+function Stop-GtdProcesses {
+    Get-Process "GTD Workbench" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+Stop-GtdProcesses
+Remove-Item (Join-Path $SmokeData "smoke-test.log") -ErrorAction SilentlyContinue
+
+$env:GTD_DATA_DIR = $SmokeData
+$env:GTD_LOG_LEVEL = "info"
+$proc = $null
+$timedOut = $false
+$exitCode = $null
+try {
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--smoke-test" -PassThru
+    if (-not $proc.WaitForExit(180000)) {
+        $timedOut = $true
+    } else {
+        $proc.Refresh()
+        $exitCode = $proc.ExitCode
+    }
+} finally {
+    if ($proc -and -not $proc.HasExited) {
+        try { $proc.Kill($true) } catch { try { taskkill /F /T /PID $proc.Id | Out-Null } catch { } }
+    }
+    Remove-Item Env:GTD_DATA_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:GTD_LOG_LEVEL -ErrorAction SilentlyContinue
+}
+
+if ($timedOut) {
+    Get-SmokeDiagnostics
+    Stop-GtdProcesses
+    throw "packaged smoke test timed out after 180s"
+}
+if ($exitCode -ne 0) {
+    Get-SmokeDiagnostics
+    Stop-GtdProcesses
+    throw "packaged smoke test failed with exit code $exitCode"
+}
+
+$SmokeLog = Join-Path $SmokeData "smoke-test.log"
+$SmokeText = ""
+if (Test-Path $SmokeLog) { $SmokeText = (Get-Content $SmokeLog -Raw).Trim() }
+if ($SmokeText -notmatch "^OK") {
+    Get-SmokeDiagnostics
+    Stop-GtdProcesses
+    throw "packaged smoke test did not write OK (got: '$SmokeText')"
+}
+Write-Host "Smoke test: $SmokeText"
+Copy-Item (Join-Path $SmokeData "runtime.log") (Join-Path $LogDir "runtime.log") -Force -ErrorAction SilentlyContinue
+Stop-GtdProcesses
+Remove-Item -Recurse -Force $SmokeData -ErrorAction SilentlyContinue
+
+# ---------------------------------------------------------------------------
+# Portable data directory + instructions + zip.
+# ---------------------------------------------------------------------------
 $DataDir = Join-Path $AppDir "data"
 New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
 $DataReadme = @"
 GTD 工作台数据目录。
 
 gtd.sqlite       主数据库
-error.log        启动异常日志（如有）
+runtime.log      启动与运行日志（排查问题用）
+error.log        最近一次启动异常（如有）
 
 这个目录让应用以「便携模式」运行：数据跟着程序目录走。
 移动整个文件夹即可迁移；也请在「数据管理」里定期导出 JSON 备份。

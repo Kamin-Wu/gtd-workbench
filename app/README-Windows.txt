@@ -27,4 +27,13 @@ SmartScreen
 ----
 关闭应用窗口即可退出；浏览器模式下关闭启动器的小窗口会停止本地服务。
 
+排查问题
+--------
+data\runtime.log   启动与运行日志（含启动失败原因）
+data\error.log     最近一次启动异常堆栈
+data\smoke-test.log 仅构建自检时产生
+
+如果启动失败，先看 data\error.log / data\runtime.log；
+仍然无法解决时，把这两个文件一起反馈。
+
 更多说明见仓库 README 和 docs/04-Windows版构建与使用.md。

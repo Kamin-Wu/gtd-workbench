@@ -20,6 +20,59 @@ from .config import app_data_dir
 
 APP_TITLE = "GTD 工作台"
 _LOCK_HANDLE = None
+_DIAG_STREAM = None
+
+
+# ---------------------------------------------------------------------------
+# diagnostics
+# ---------------------------------------------------------------------------
+def _runtime_log(data_dir: Path, message: str) -> None:
+    """Append a startup/runtime milestone to runtime.log (best effort)."""
+    try:
+        path = data_dir / "runtime.log"
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"[{stamp}] {message}\n")
+    except Exception:
+        pass
+
+
+def _smoke_result(data_dir: Path, text: str) -> None:
+    """Write the result of --smoke-test where the build script can read it."""
+    try:
+        (data_dir / "smoke-test.log").write_text(text + "\n", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _setup_runtime_logging(data_dir: Path) -> None:
+    """Redirect stdout/stderr to runtime.log when running windowed.
+
+    PyInstaller --windowed apps have no console, so sys.stdout/sys.stderr are
+    None on Windows. Redirecting them makes startup tracebacks and library
+    logs visible in runtime.log instead of disappearing or popping a dialog.
+    """
+    global _DIAG_STREAM
+    try:
+        log_path = data_dir / "runtime.log"
+        if log_path.exists() and log_path.stat().st_size > 512 * 1024:
+            backup = data_dir / "runtime.log.1"
+            try:
+                backup.unlink()
+            except OSError:
+                pass
+            try:
+                log_path.replace(backup)
+            except OSError:
+                pass
+        stream = open(log_path, "a", encoding="utf-8", buffering=1)
+        _DIAG_STREAM = stream
+        if sys.stdout is None:
+            sys.stdout = stream
+        if sys.stderr is None:
+            sys.stderr = stream
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -169,26 +222,27 @@ def _browser_mode(port: int, token: str, data_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="GTD 工作台桌面启动器")
-    parser.add_argument("--smoke-test", action="store_true", help="启动 API 并自检后退出")
-    parser.add_argument("--no-window", action="store_true", help="只启动本地 API，不打开窗口")
-    parser.add_argument("--browser", action="store_true", help="强制使用浏览器模式")
-    parser.add_argument("--port", type=int, default=0, help="固定端口（默认随机）")
-    args = parser.parse_args(argv)
+def _run(args: argparse.Namespace, data_dir: Path) -> int:
+    interactive = not (args.smoke_test or args.no_window)
+    _runtime_log(
+        data_dir,
+        f"start argv={sys.argv[1:]} platform={sys.platform} "
+        f"frozen={getattr(sys, 'frozen', False)} exe={sys.executable}",
+    )
 
-    data_dir = app_data_dir()
-    lock = _acquire_lock(data_dir / "app.lock")
-    if lock is None:
-        _already_running_window()
-        return 0
+    # The smoke test and --no-window must never block on a message box: CI has
+    # no one to dismiss it. Only real interactive launches own the lock.
+    if not args.smoke_test:
+        lock = _acquire_lock(data_dir / "app.lock")
+        if lock is None:
+            _runtime_log(data_dir, "lock not acquired (another instance is running)")
+            if interactive:
+                _already_running_window()
+            return 0
 
     token = secrets.token_urlsafe(24)
-    try:
-        app = create_app(token=token, data_dir=data_dir)
-    except Exception:
-        _write_crash_log(data_dir)
-        raise
+    _runtime_log(data_dir, "creating app")
+    app = create_app(token=token, data_dir=data_dir)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -205,33 +259,42 @@ def main(argv: list[str] | None = None) -> int:
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
+    _runtime_log(data_dir, f"server thread started on port {port}")
 
     try:
         _wait_health(port, token)
     except Exception:
         _write_crash_log(data_dir)
+        _runtime_log(data_dir, "health check failed")
         server.should_exit = True
         thread.join(timeout=3)
         raise
+    _runtime_log(data_dir, "health ok")
 
     if args.smoke_test:
         # Verify API + bundled web assets + state endpoint.
+        _runtime_log(data_dir, "smoke: checking static UI and state endpoint")
         for path in ("/", "/api/state"):
             request = urllib.request.Request(
                 f"http://127.0.0.1:{port}{path}", headers={"X-GTD-Token": token}
             )
-            with urllib.request.urlopen(request, timeout=3) as response:
+            with urllib.request.urlopen(request, timeout=5) as response:
                 if response.status != 200:
                     raise RuntimeError(f"smoke test failed for {path}")
                 body = response.read()
                 if path == "/" and b"GTD" not in body:
                     raise RuntimeError("web assets are missing from the bundle")
+            _runtime_log(data_dir, f"smoke: {path} ok")
+        _smoke_result(data_dir, f"OK port={port}")
+        _runtime_log(data_dir, f"READY http://127.0.0.1:{port}/")
         print(f"READY http://127.0.0.1:{port}/")
         server.should_exit = True
         thread.join(timeout=5)
+        _runtime_log(data_dir, "smoke test finished")
         return 0
 
     if args.no_window:
+        _runtime_log(data_dir, f"READY http://127.0.0.1:{port}/")
         print(f"READY http://127.0.0.1:{port}/")
         server.should_exit = True
         thread.join(timeout=5)
@@ -239,12 +302,14 @@ def main(argv: list[str] | None = None) -> int:
 
     force_browser = args.browser or os.environ.get("GTD_FORCE_BROWSER") == "1"
     if sys.platform == "win32" and not force_browser and not _has_webview2():
+        _runtime_log(data_dir, "WebView2 runtime not found; using browser mode")
         force_browser = True
 
     if force_browser:
         try:
             _browser_mode(port, token, data_dir)
         finally:
+            _runtime_log(data_dir, "browser mode closed")
             server.should_exit = True
             thread.join(timeout=5)
         return 0
@@ -254,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import webview
 
+        _runtime_log(data_dir, "opening native window")
         webview.create_window(
             APP_TITLE,
             url=url,
@@ -263,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         webview.start(debug=bool(os.environ.get("GTD_DEBUG")))
     except Exception:
-        _write_crash_log(data_dir)
+        _runtime_log(data_dir, "webview failed: " + traceback.format_exc().replace("\n", " | "))
         # WebView2 / pywebview can fail at runtime even after detection; keep
         # the app usable through the browser fallback.
         try:
@@ -271,9 +337,45 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             raise
     finally:
+        _runtime_log(data_dir, "window closed")
         server.should_exit = True
         thread.join(timeout=5)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="GTD 工作台桌面启动器")
+    parser.add_argument("--smoke-test", action="store_true", help="启动 API 并自检后退出")
+    parser.add_argument("--no-window", action="store_true", help="只启动本地 API，不打开窗口")
+    parser.add_argument("--browser", action="store_true", help="强制使用浏览器模式")
+    parser.add_argument("--port", type=int, default=0, help="固定端口（默认随机）")
+    args = parser.parse_args(argv)
+
+    data_dir: Path | None = None
+    try:
+        data_dir = app_data_dir()
+        _setup_runtime_logging(data_dir)
+        return _run(args, data_dir)
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        # Never let a startup failure turn into an invisible PyInstaller dialog
+        # in a windowed build: log it and exit non-zero.
+        if data_dir is not None:
+            _write_crash_log(data_dir)
+            _runtime_log(data_dir, "FATAL " + traceback.format_exc().replace("\n", " | "))
+            if args.smoke_test:
+                _smoke_result(data_dir, f"FAIL {type(exc).__name__}: {exc}")
+            if not (args.smoke_test or args.no_window):
+                try:
+                    _show_message(APP_TITLE, "启动失败，详见数据目录下的 error.log 和 runtime.log。")
+                except Exception:
+                    pass
+        try:
+            traceback.print_exc()
+        except Exception:
+            pass
+        return 1
 
 
 if __name__ == "__main__":

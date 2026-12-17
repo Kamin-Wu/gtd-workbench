@@ -6,9 +6,14 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -21,6 +26,7 @@ jobs:
       - name: Build portable Windows package
         working-directory: app
         shell: pwsh
+        timeout-minutes: 15
         run: ./scripts/build_windows.ps1
 
       - name: Upload portable zip
@@ -29,3 +35,11 @@ jobs:
           name: GTD-Workbench-Windows-portable
           path: app/dist/GTD-Workbench-win-x64-portable.zip
           if-no-files-found: error
+
+      - name: Upload smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTD-Workbench-Windows-diagnostics
+          path: app/dist/build-logs/**
+          if-no-files-found: ignore

@@ -19,6 +19,13 @@ PyInstaller --onedir → 便携目录 → zip
 
 不选 Electron / Tauri / Flutter 的原因：现有 UI 和 Python 后端已经稳定，换壳需要重做桌面窗口、后端进程打包或整体 UI，功能一致性成本高；pywebview 直接复用当前代码。
 
+## 1.1 下载
+
+- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB）
+- 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
+- SHA256：`11697f689452ba56406c9c12866f46bf3d7c8f0eab60bf3d2fc32453211e3ff6`
+- 这个 release 由 commit `1b6756f` 构建；之后 main 上只追加了测试与文档，可执行文件未变。
+
 ## 2. 交付形态
 
 `GTD-Workbench-win-x64-portable.zip`，解压后：
@@ -163,5 +170,7 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
   - `Smoke test: OK port=63372`
   - 产物 `GTD-Workbench-win-x64-portable.zip`，23.7 MB，artifact 24.6 MB
   - 解压后：`GTD Workbench.exe`（8.0 MB）+ `_internal/`（46 MB 解压后总计）+ `data/README.txt` + `README-Windows.txt`
-- 说明：旧版挂起的直接原因未能从旧日志中确认（windowed 模式没有控制台输出）；本次修复同时消除了「隐藏弹窗/无限等待」与「无日志」两个问题，打包自检已能稳定在数秒内完成。
+- 说明：旧版挂起的直接原因未能从旧日志中确认（windowed 模式没有控制台输出，唯一线索是取消时 `GTD Workbench` 进程仍在运行）。本次修复同时消除了「隐藏弹窗/无限等待」与「无日志」两个问题；单实例锁另由 Windows runner 上的 pytest 验证通过（run 50103866016）。
+- tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
+- 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。

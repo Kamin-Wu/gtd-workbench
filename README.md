@@ -2,7 +2,7 @@
 
 本地优先的 GTD 桌面应用。把在 Excel 里维护的「工作池 + 当日工作计划」升级为「项目 → 行动项 + 收集箱 + 每日计划 + 复盘」。
 
-**当前状态：macOS 本地版 MVP 可运行；Windows 便携版适配与构建流水线已就绪，待 Windows 构建验收。**
+**当前状态：macOS 本地版 MVP 可运行；Windows 便携版预览已构建并发布（[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)），待真实 Windows 桌面验收。**
 
 ## 界面预览
 
@@ -119,7 +119,7 @@ gtd/
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | macOS MVP | 核心闭环 + 本地存储 + 打包 | **已完成，待自用验收** |
-| Windows 便携版 | 同栈 pywebview + PyInstaller，免 admin | 代码/流水线就绪，待构建 |
+| Windows 便携版 | 同栈 pywebview + PyInstaller，免 admin | **预览包已发布，待真机验收** |
 | 自用打磨 | 按验收清单修问题、Intel 构建、自动备份 | 下一步 |
 | Android | 独立客户端 / PWA | 待定 |
 | Excel 迁移 | 历史项目、行动项、计划导入 | 后续评估 |

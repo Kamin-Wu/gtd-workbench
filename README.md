@@ -46,6 +46,11 @@ python3.12 -m venv .venv
 
 开发数据默认在 `app/.data/gtd.sqlite`；首次启动是空白数据，可在「数据管理」里载入演示数据。
 
+### 下载 Windows 便携版
+
+- [GitHub Releases · v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（实验性预览：原生窗口与真机交互尚待验收）
+- 或到 Actions 的 `build-windows` run 里下载 `GTD-Workbench-Windows-portable` artifact（保留 90 天）
+
 ## 构建 Windows 便携版
 
 需要 Windows 环境（PyInstaller 不能跨平台交叉编译）：

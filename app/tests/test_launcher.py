@@ -27,3 +27,29 @@ def test_smoke_failure_is_logged(tmp_path: Path, monkeypatch) -> None:
     assert "boom-create-app" in (tmp_path / "error.log").read_text(encoding="utf-8")
     assert "FATAL" in (tmp_path / "runtime.log").read_text(encoding="utf-8")
     assert (tmp_path / "smoke-test.log").read_text(encoding="utf-8").startswith("FAIL")
+
+
+def test_single_instance_lock_blocks_second_process(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    lock_path = tmp_path / "app.lock"
+    first = launcher._acquire_lock(lock_path)
+    try:
+        assert first is not None
+        script = (
+            "from pathlib import Path; "
+            "from gtd_app.launcher import _acquire_lock; "
+            f"print('yes' if _acquire_lock(Path({str(lock_path)!r})) else 'no')"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "no", result.stdout
+    finally:
+        if first is not None:
+            first.close()

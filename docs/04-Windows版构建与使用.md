@@ -155,3 +155,13 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
   - 构建脚本 180 秒 watchdog、失败时打印并保留诊断日志
   - workflow 20 分钟超时 + 失败时上传诊断 artifact
 - 后续：如果再次失败，直接看 `GTD-Workbench-Windows-diagnostics` 里的 `runtime.log` 最后几行。
+
+### 2026-12-17 重跑通过
+
+- run [50096764874](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50096764874)（commit `1b6756f`）：
+  - PyInstaller 构建成功
+  - `Smoke test: OK port=63372`
+  - 产物 `GTD-Workbench-win-x64-portable.zip`，23.7 MB，artifact 24.6 MB
+  - 解压后：`GTD Workbench.exe`（8.0 MB）+ `_internal/`（46 MB 解压后总计）+ `data/README.txt` + `README-Windows.txt`
+- 说明：旧版挂起的直接原因未能从旧日志中确认（windowed 模式没有控制台输出）；本次修复同时消除了「隐藏弹窗/无限等待」与「无日志」两个问题，打包自检已能稳定在数秒内完成。
+- 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。

@@ -1832,6 +1832,7 @@
       '<div class="card light"><h3>数据与备份</h3>' +
         '<p>数据保存在本机 SQLite：<code>~/Library/Application Support/GTD Workbench/gtd.sqlite</code>，修改自动保存。</p>' +
         '<p>左下角「数据管理」可导出 JSON 备份、导入备份、清空数据或载入演示数据。建议定期导出备份。</p>' +
+        '<p>Windows 版可在「数据管理」里开启 / 关闭<b>开机自启动</b>：只写入当前用户的启动文件夹，不需要管理员权限，也不写注册表；移动便携目录后首次运行会自动更新启动路径。</p>' +
         '<p>首版不做 Excel / CSV 导入；可以从「数据管理」载入演示数据体验完整流程。</p>' +
       '</div>' +
 
@@ -3097,12 +3098,54 @@
   /* ------------------------------------------------------------------ *
    * 重置
    * ------------------------------------------------------------------ */
+  function setupAutostartRow(root) {
+    var row = $('#autostart-row', root);
+    if (!row) return;
+    var desc = $('#autostart-desc', root);
+    var btn = $('#autostart-btn', root);
+    var state = null;
+    function paint(st) {
+      if (!st || !st.supported) { row.style.display = 'none'; return; }
+      state = st;
+      row.style.display = 'flex';
+      row.title = st.location || '';
+      desc.textContent = st.enabled
+        ? '已开启：登录 Windows 后自动启动'
+        : '未开启：登录 Windows 后不会自动启动';
+      btn.disabled = false;
+      btn.textContent = st.enabled ? '关闭' : '开启';
+    }
+    window.GTD_API.getAutostart().then(paint).catch(function (err) {
+      row.style.display = 'flex';
+      desc.textContent = '状态读取失败：' + (err && err.message ? err.message : err);
+      btn.disabled = true;
+      btn.textContent = '不可用';
+    });
+    btn.addEventListener('click', function () {
+      if (!state || btn.disabled) return;
+      var next = !state.enabled;
+      btn.disabled = true;
+      btn.textContent = '处理中…';
+      window.GTD_API.setAutostart(next).then(function (st) {
+        paint(st);
+        toast(next ? '已开启开机自启动' : '已关闭开机自启动');
+      }).catch(function (err) {
+        desc.textContent = '设置失败：' + (err && err.message ? err.message : err);
+        btn.disabled = false;
+        btn.textContent = state.enabled ? '关闭' : '开启';
+      });
+    });
+  }
+
   function confirmReset() {
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>数据管理</h2>' +
         '<p>数据保存在本机 SQLite，修改会自动保存。建议定期导出备份。</p></div>' +
         '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
+        '<div class="data-row" id="autostart-row" style="display:none"><div><b>开机自启动（Windows）</b>' +
+          '<span id="autostart-desc">检查中…</span></div>' +
+          '<button type="button" class="btn btn-sm" id="autostart-btn" disabled>检查中…</button></div>' +
         '<div class="data-row"><div><b>导出备份</b><span>下载完整 JSON 备份文件</span></div>' +
           '<button type="button" class="btn btn-sm" data-action="export-data">导出</button></div>' +
         '<div class="data-row"><div><b>导入备份</b><span>用 JSON 备份覆盖当前数据</span></div>' +
@@ -3115,6 +3158,7 @@
       '<div class="modal-foot"><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
     );
+    setupAutostartRow(modalRoot);
   }
 
   async function performReset(mode) {

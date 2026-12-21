@@ -10,10 +10,10 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, autostart
 from .config import resource_dir
 from .db import Database
-from .models import AppState, ResetRequest
+from .models import AppState, AutostartRequest, ResetRequest
 from .seed import demo_state, empty_state
 
 
@@ -70,6 +70,17 @@ def create_app(token: Optional[str] = None, data_dir: Optional[Path] = None) -> 
         state = demo_state() if payload.mode == "demo" else empty_state()
         with_lock_save(state)
         return state
+
+    @app.get("/api/autostart")
+    def get_autostart() -> dict:
+        return autostart.status()
+
+    @app.post("/api/autostart")
+    def set_autostart(payload: AutostartRequest) -> dict:
+        try:
+            return autostart.set_enabled(payload.enabled)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/export")
     def export_state() -> JSONResponse:

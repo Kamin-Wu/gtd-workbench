@@ -355,6 +355,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         data_dir = app_data_dir()
         _setup_runtime_logging(data_dir)
+        if sys.platform == "win32":
+            try:
+                from .autostart import refresh_if_enabled
+
+                if refresh_if_enabled():
+                    _runtime_log(data_dir, "autostart entry refreshed to current executable")
+            except Exception:
+                _runtime_log(
+                    data_dir,
+                    "autostart refresh failed: " + traceback.format_exc().replace("\n", " | "),
+                )
         return _run(args, data_dir)
     except SystemExit:
         raise

@@ -261,3 +261,9 @@ class AppState(BaseModel):
 
 class ResetRequest(BaseModel):
     mode: str = Field(default="empty", pattern="^(empty|demo)$")
+
+
+class AutostartRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool

@@ -41,6 +41,10 @@
       return request('/api/import', { method: 'POST', body: JSON.stringify(state) });
     },
     health: function () { return request('/api/health'); },
+    getAutostart: function () { return request('/api/autostart'); },
+    setAutostart: function (enabled) {
+      return request('/api/autostart', { method: 'POST', body: JSON.stringify({ enabled: !!enabled }) });
+    },
     exportUrl: '/api/export',
     exportState: async function () {
       var qs = token ? ('?token=' + encodeURIComponent(token)) : '';

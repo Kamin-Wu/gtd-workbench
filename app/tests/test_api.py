@@ -14,6 +14,13 @@ def test_health(client: TestClient) -> None:
     assert res.json()["ok"] is True
 
 
+def test_autostart_status_shape(client: TestClient) -> None:
+    res = client.get("/api/autostart")
+    assert res.status_code == 200
+    state = res.json()
+    assert set(state) >= {"supported", "enabled", "target", "location"}
+
+
 def test_empty_state_has_inbox_project(client: TestClient) -> None:
     res = client.get("/api/state")
     assert res.status_code == 200

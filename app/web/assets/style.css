@@ -203,6 +203,17 @@ table.grid th {
   text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line);
   white-space: nowrap; letter-spacing: .2px;
 }
+.th-sort-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0; padding: 0; border: 0; background: transparent;
+  font: inherit; font-weight: inherit; letter-spacing: inherit; color: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+.th-sort-btn:hover { color: var(--ink-2); }
+.th-sort-btn .sort-ind { font-size: 9px; line-height: 1; opacity: .28; transition: opacity .12s; }
+.th-sort-btn:hover .sort-ind { opacity: .7; }
+.th-sort-btn.is-sorted { color: var(--accent-ink); }
+.th-sort-btn.is-sorted .sort-ind { opacity: 1; }
 table.grid td { padding: 10px 14px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
 table.grid tr:last-child td { border-bottom: 0; }
 table.grid tbody tr { transition: background .12s; }

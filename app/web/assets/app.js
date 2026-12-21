@@ -140,6 +140,19 @@
     weekly: { label: '每周', short: '每周' },
     monthly: { label: '每月', short: '每月' }
   };
+  // 收集 / 录入时的默认属性：不重要不紧急、优先级低。
+  var DEFAULT_ENTRY_ATTRS = { importance: 'normal', urgency: 'normal', priority: 3 };
+  var RESP_ORDER = ['mine', 'assist', 'assist_blocked'];
+  var QUAD_ORDER = ['q1', 'q2', 'q3', 'q4'];
+  var TODAY_STATUS_ORDER = { blocked: 0, doing: 1, todo: 2, followup: 3, done: 4, closed: 5 };
+  var TODAY_SORT_DEFAULT_DIR = {
+    priority: 'asc', ddl: 'asc', status: 'asc', title: 'asc',
+    project: 'asc', resp: 'asc', quad: 'asc', time: 'desc'
+  };
+  var TODAY_SORT_LABEL = {
+    priority: '优先级优先', ddl: 'DDL 最早', status: '状态优先', title: '工作项',
+    project: '项目', resp: '责任', quad: '四象限', time: '当日耗时'
+  };
 
   function recurrenceOptions(selected) {
     return Object.keys(RECURRENCE_INFO).map(function (key) {
@@ -408,7 +421,7 @@
       if (!Array.isArray(this.data.recurringTemplates)) { this.data.recurringTemplates = []; changed = true; }
       if (!this.data.settings) this.data.settings = {};
       if (!this.data.settings.quick) {
-        this.data.settings.quick = { projectId: 'inbox', importance: 'normal', urgency: 'normal', priority: 3, monkey: 'mine', recurrence: 'none' };
+        this.data.settings.quick = { projectId: 'inbox', importance: DEFAULT_ENTRY_ATTRS.importance, urgency: DEFAULT_ENTRY_ATTRS.urgency, priority: DEFAULT_ENTRY_ATTRS.priority, monkey: 'mine', recurrence: 'none' };
         changed = true;
       }
       if (!this.data.settings.quick.recurrence) { this.data.settings.quick.recurrence = 'none'; changed = true; }
@@ -527,7 +540,8 @@
     projectId: 'inbox',
     selected: {},          // 项目任务批量选择
     hideAssist: false,     // 四象限隐藏协助任务
-    todaySort: 'status',   // 今日排序：status | ddl
+    todaySort: 'priority', // 今日排序：priority | status | ddl | title | project | resp | quad | time
+    todayDir: 'asc',       // 今日排序方向：asc | desc
     projectSort: 'default',// 项目任务排序：default | ddl | priority
     projectDdl: 'all',     // 项目 DDL 筛选：all | overdue | today | soon
     hintClosed: false
@@ -664,8 +678,9 @@
       '<button type="button" class="day-chip ghost" data-action="open-history">更多日期…</button>' +
       '<span class="spacer"></span>' +
       '<select id="today-sort" class="select-compact" aria-label="今日排序">' +
-        '<option value="status"' + (ui.todaySort === 'ddl' ? '' : ' selected') + '>状态优先</option>' +
-        '<option value="ddl"' + (ui.todaySort === 'ddl' ? ' selected' : '') + '>DDL 优先</option>' +
+        Object.keys(TODAY_SORT_LABEL).map(function (key) {
+          return '<option value="' + key + '"' + (ui.todaySort === key ? ' selected' : '') + '>' + TODAY_SORT_LABEL[key] + '</option>';
+        }).join('') +
       '</select></div>';
   }
   function empty(text, iconName) {
@@ -759,21 +774,80 @@
   /* ------------------------------------------------------------------ *
    * 页面：今日工作台
    * ------------------------------------------------------------------ */
+  function todaySortValue(entry, key) {
+    var t = entry.task;
+    if (key === 'title') return t.title || '';
+    if (key === 'project') return entry.project ? (entry.project.short || entry.project.title || '') : '';
+    if (key === 'resp') return RESP_ORDER.indexOf(t.monkey);
+    if (key === 'quad') return QUAD_ORDER.indexOf(quadrantOf(t));
+    if (key === 'status') return TODAY_STATUS_ORDER[t.status] == null ? 99 : TODAY_STATUS_ORDER[t.status];
+    if (key === 'time') return Number(entry.item.minutes) || 0;
+    if (key === 'ddl') return t.plannedEnd || '9999-12-31';
+    return Number(t.priority) || 3;
+  }
+
+  function compareSortValues(av, bv, dir) {
+    var cmp;
+    if (typeof av === 'string' || typeof bv === 'string') {
+      cmp = String(av == null ? '' : av).localeCompare(String(bv == null ? '' : bv), 'zh-CN');
+    } else {
+      cmp = av - bv;
+    }
+    return dir === 'desc' ? -cmp : cmp;
+  }
+
   function sortTodayEntries(entries) {
-    var statusOrder = { blocked: 0, doing: 1, todo: 2, followup: 3, done: 4, closed: 5 };
+    var key = TODAY_SORT_DEFAULT_DIR[ui.todaySort] ? ui.todaySort : 'priority';
+    var dir = ui.todayDir === 'desc' ? 'desc' : 'asc';
     return entries.slice().sort(function (a, b) {
       var ad = isDone(a.task), bd = isDone(b.task);
       if (ad !== bd) return ad ? 1 : -1;
-      if (ui.todaySort === 'ddl') {
+      if (key === 'ddl' && !!a.task.plannedEnd !== !!b.task.plannedEnd) {
+        return a.task.plannedEnd ? -1 : 1;
+      }
+      var d = compareSortValues(todaySortValue(a, key), todaySortValue(b, key), dir);
+      if (d) return d;
+      if (key !== 'priority') {
+        d = (Number(a.task.priority) || 3) - (Number(b.task.priority) || 3);
+        if (d) return d;
+      }
+      if (key !== 'status') {
+        d = todaySortValue(a, 'status') - todaySortValue(b, 'status');
+        if (d) return d;
+      }
+      if (key !== 'ddl') {
         var ap = a.task.plannedEnd || '9999-12-31';
         var bp = b.task.plannedEnd || '9999-12-31';
         if (ap !== bp) return ap.localeCompare(bp);
-        return a.task.priority - b.task.priority;
       }
-      var d = statusOrder[a.task.status] - statusOrder[b.task.status];
+      d = String(a.task.title || '').localeCompare(String(b.task.title || ''), 'zh-CN');
       if (d) return d;
-      return a.task.priority - b.task.priority;
+      return String(a.task.id).localeCompare(String(b.task.id));
     });
+  }
+
+  function setTodaySort(key) {
+    if (!TODAY_SORT_DEFAULT_DIR[key]) return;
+    if (ui.todaySort === key) {
+      ui.todayDir = ui.todayDir === 'desc' ? 'asc' : 'desc';
+    } else {
+      ui.todaySort = key;
+      ui.todayDir = TODAY_SORT_DEFAULT_DIR[key];
+    }
+  }
+
+  function todayTh(key, label, style) {
+    var active = ui.todaySort === key;
+    var dir = ui.todayDir === 'desc' ? 'desc' : 'asc';
+    var arrow = active ? (dir === 'desc' ? '↓' : '↑') : '↕';
+    var tip = active
+      ? '当前' + (dir === 'desc' ? '降序' : '升序') + '，点击切换'
+      : '点击按「' + label + '」排序';
+    return '<th' + (style ? ' style="' + style + '"' : '') +
+      (active ? ' aria-sort="' + (dir === 'desc' ? 'descending' : 'ascending') + '"' : '') + '>' +
+      '<button type="button" class="th-sort-btn' + (active ? ' is-sorted' : '') + '" data-action="sort-today" data-sort="' + key + '" data-tip="' + tip + '">' +
+        label + '<span class="sort-ind" aria-hidden="true">' + arrow + '</span>' +
+      '</button></th>';
   }
 
   function ddlOverview(limit) {
@@ -916,9 +990,10 @@
       '<div class="card table-card" style="margin-top:14px" data-drop="today">' +
         '<div class="table-scroll"><table class="grid">' +
           '<thead><tr>' +
-            '<th>工作项</th><th style="width:106px">项目</th><th style="width:108px">责任</th>' +
-            '<th style="width:116px">四象限</th><th style="width:76px">优先级</th><th style="width:112px">状态</th>' +
-            '<th style="width:92px">当日耗时</th><th style="width:108px"></th>' +
+            todayTh('title', '工作项') + todayTh('project', '项目', 'width:106px') +
+            todayTh('resp', '责任', 'width:108px') + todayTh('quad', '四象限', 'width:116px') +
+            todayTh('priority', '优先级', 'width:76px') + todayTh('status', '状态', 'width:112px') +
+            todayTh('time', '当日耗时', 'width:92px') + '<th style="width:108px"></th>' +
           '</tr></thead>' +
           '<tbody>' + body + '</tbody>' +
         '</table></div>' +
@@ -1692,6 +1767,7 @@
       '<div class="card"><h2 style="margin-top:0">快速开始</h2><ol class="guide-list">' +
         '<li><b>收集：</b>按 <code>N</code>、点侧边栏「收集一条」或右下角悬浮按钮，把临时想到的事丢进工作收集箱，不用马上决定归属。</li>' +
         '<li><b>澄清：</b>固定时间处理收集箱——2 分钟能做完就直接做；否则「澄清为任务」（选项目、四象限、优先级、责任）或「转为项目」。</li>' +
+        '<li><b>默认属性：</b>收集与新建任务默认「不重要 · 不紧急」、优先级「低」；快速录入栏仍沿用上一条属性，回车连续录入。</li>' +
         '<li><b>拆解：</b>在项目页点「+ 行动项」或使用快速录入栏，把项目拆成下一步行动；简单任务放「独立任务」空项目。</li>' +
         '<li><b>计划：</b>早上从项目里挑今天要做的加入今日；点「完成计划，开始工作」进入执行模式。</li>' +
         '<li><b>执行：</b>改状态、记耗时、临时插入；做不完点「未完成，回归工作池」或日终复盘结转。</li>' +
@@ -1748,7 +1824,8 @@
 
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
-        '<p>今日页右侧排序可切换「DDL 优先」；项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
+        '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。</p>' +
+        '<p>项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
         '<p>任务行和普通项目卡片会默认显示截止时间；没设置时显示「未设截止」。「独立任务」「周期性任务」两张特殊卡片不显示截止。</p>' +
       '</div>' +
 
@@ -2245,6 +2322,32 @@
     var defaultProject = route === 'projects' ? ui.projectId : (quick().projectId || 'inbox');
     if (!Store.project(defaultProject)) defaultProject = 'inbox';
     var created = 0;
+    // 收集录入每次都从「不重要不紧急 / 优先级低」开始，属性只在本弹窗内沿用，
+    // 不影响快速录入栏记住的上一条属性。
+    var captureAttrs = {
+      importance: DEFAULT_ENTRY_ATTRS.importance,
+      urgency: DEFAULT_ENTRY_ATTRS.urgency,
+      priority: DEFAULT_ENTRY_ATTRS.priority,
+      monkey: quick().monkey || 'mine',
+      recurrence: quick().recurrence || 'none'
+    };
+    function captureQuad() {
+      return quadrantOf({ importance: captureAttrs.importance, urgency: captureAttrs.urgency });
+    }
+    function cycleCapture(field) {
+      if (field === 'quad') {
+        var next = QUAD_ORDER[(QUAD_ORDER.indexOf(captureQuad()) + 1) % QUAD_ORDER.length];
+        captureAttrs.importance = (next === 'q1' || next === 'q2') ? 'important' : 'normal';
+        captureAttrs.urgency = (next === 'q1' || next === 'q3') ? 'urgent' : 'normal';
+      } else if (field === 'prio') {
+        captureAttrs.priority = captureAttrs.priority === 1 ? 2 : captureAttrs.priority === 2 ? 3 : 1;
+      } else if (field === 'resp') {
+        captureAttrs.monkey = captureAttrs.monkey === 'mine' ? 'assist' : captureAttrs.monkey === 'assist' ? 'assist_blocked' : 'mine';
+      } else if (field === 'recurrence') {
+        var recOrder = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
+        captureAttrs.recurrence = recOrder[(recOrder.indexOf(captureAttrs.recurrence || 'none') + 1) % recOrder.length];
+      }
+    }
 
     var html = '<form id="quick-capture-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>快速收集</h2>' +
@@ -2260,12 +2363,12 @@
         '</div><p class="hintline" id="qc-dest-hint"></p></div>' +
         '<div class="field" id="qc-project-wrap"><label class="lbl" for="qc-project">归属项目</label>' +
           '<select class="select" id="qc-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
-        '<div class="field"><label class="lbl">默认属性 <span class="hintline">仅对任务生效，点击切换</span></label>' +
+        '<div class="field"><label class="lbl">默认属性 <span class="hintline">默认不重要不紧急 / 优先级低 · 仅对任务生效 · 本次弹窗内沿用</span></label>' +
           '<div class="qc-chips">' +
-            '<button type="button" class="chip-btn q-' + quickQuad() + '" data-capture-chip="quad" data-tip="切换四象限，下一条沿用">' + QUAD_INFO[quickQuad()].label + '</button>' +
-            '<button type="button" class="chip-btn p-' + quick().priority + '" data-capture-chip="prio" data-tip="切换优先级">优先级 ' + PRIORITY_LABEL[quick().priority] + '</button>' +
-            '<button type="button" class="chip-btn resp-' + RESP_INFO[quick().monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[quick().monkey].short + '</button>' +
-            '<button type="button" class="chip-btn rec-' + (quick().recurrence || 'none') + '" data-capture-chip="recurrence" data-tip="切换重复规则，仅对任务生效">重复 ' + ((quick().recurrence && quick().recurrence !== 'none') ? RECURRENCE_INFO[quick().recurrence].label : '不重复') + '</button>' +
+            '<button type="button" class="chip-btn q-' + captureQuad() + '" data-capture-chip="quad" data-tip="切换四象限，下一条沿用">' + QUAD_INFO[captureQuad()].label + '</button>' +
+            '<button type="button" class="chip-btn p-' + captureAttrs.priority + '" data-capture-chip="prio" data-tip="切换优先级">优先级 ' + PRIORITY_LABEL[captureAttrs.priority] + '</button>' +
+            '<button type="button" class="chip-btn resp-' + RESP_INFO[captureAttrs.monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[captureAttrs.monkey].short + '</button>' +
+            '<button type="button" class="chip-btn rec-' + (captureAttrs.recurrence || 'none') + '" data-capture-chip="recurrence" data-tip="切换重复规则，仅对任务生效">重复 ' + ((captureAttrs.recurrence && captureAttrs.recurrence !== 'none') ? RECURRENCE_INFO[captureAttrs.recurrence].label : '不重复') + '</button>' +
           '</div></div>' +
         '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充备注</button>' +
         '<div class="field" id="qc-notes-wrap" style="display:none;margin-top:10px">' +
@@ -2300,17 +2403,17 @@
 
         function paintChips() {
           var chip = form.querySelector('[data-capture-chip="quad"]');
-          chip.className = 'chip-btn q-' + quickQuad();
-          chip.textContent = QUAD_INFO[quickQuad()].label;
+          chip.className = 'chip-btn q-' + captureQuad();
+          chip.textContent = QUAD_INFO[captureQuad()].label;
           chip = form.querySelector('[data-capture-chip="prio"]');
-          chip.className = 'chip-btn p-' + quick().priority;
-          chip.textContent = '优先级 ' + PRIORITY_LABEL[quick().priority];
+          chip.className = 'chip-btn p-' + captureAttrs.priority;
+          chip.textContent = '优先级 ' + PRIORITY_LABEL[captureAttrs.priority];
           chip = form.querySelector('[data-capture-chip="resp"]');
-          chip.className = 'chip-btn resp-' + RESP_INFO[quick().monkey].cls;
-          chip.textContent = '责任 ' + RESP_INFO[quick().monkey].short;
+          chip.className = 'chip-btn resp-' + RESP_INFO[captureAttrs.monkey].cls;
+          chip.textContent = '责任 ' + RESP_INFO[captureAttrs.monkey].short;
           chip = form.querySelector('[data-capture-chip="recurrence"]');
-          chip.className = 'chip-btn rec-' + (quick().recurrence || 'none');
-          chip.textContent = '重复 ' + ((quick().recurrence && quick().recurrence !== 'none') ? RECURRENCE_INFO[quick().recurrence].label : '不重复');
+          chip.className = 'chip-btn rec-' + (captureAttrs.recurrence || 'none');
+          chip.textContent = '重复 ' + ((captureAttrs.recurrence && captureAttrs.recurrence !== 'none') ? RECURRENCE_INFO[captureAttrs.recurrence].label : '不重复');
         }
 
         form.addEventListener('change', function (e) {
@@ -2319,9 +2422,8 @@
         form.addEventListener('click', function (e) {
           var chip = e.target.closest('[data-capture-chip]');
           if (chip) {
-            cycleQuick(chip.getAttribute('data-capture-chip'));
+            cycleCapture(chip.getAttribute('data-capture-chip'));
             paintChips();
-            render();
             return;
           }
           var toggle = e.target.closest('[data-capture-notes="toggle"]');
@@ -2348,7 +2450,12 @@
             created += 1;
             countEl.textContent = '已收集 ' + created + ' 条 · 继续录入';
           } else {
-            createQuickTask({ title: val, projectId: projectSelect.value, notes: notes, addToday: d === 'today' });
+            createQuickTask({
+              title: val, projectId: projectSelect.value, notes: notes, addToday: d === 'today',
+              importance: captureAttrs.importance, urgency: captureAttrs.urgency,
+              priority: captureAttrs.priority, monkey: captureAttrs.monkey,
+              recurrence: captureAttrs.recurrence
+            });
             created += 1;
             countEl.textContent = '已创建 ' + created + ' 条 · 继续录入';
           }
@@ -2378,7 +2485,7 @@
     var item = findInboxItem(id);
     if (!item) return;
     var defaultProject = Store.project(ui.projectId) ? ui.projectId : 'inbox';
-    var q = quickQuad();
+    var q = 'q4';
 
     var html = '<form id="inbox-clarify-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>澄清为任务</h2>' +
@@ -2402,7 +2509,7 @@
         '<div class="field-row">' +
           '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
             [1, 2, 3].map(function (p) {
-              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === DEFAULT_ENTRY_ATTRS.priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
             }).join('') +
           '</div></div>' +
           '<div class="field"><label class="lbl">责任</label><div class="seg seg-wide">' +
@@ -2542,7 +2649,7 @@
    * ------------------------------------------------------------------ */
   function openNewProjectTask(projectId) {
     var project = Store.project(projectId) || Store.project('inbox');
-    var q = quickQuad();
+    var q = 'q4';
     var html = '<form id="new-project-task-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>新建行动项</h2>' +
         '<p>添加到「' + esc(project.title) + '」。也可以直接用项目页的快速录入栏连续创建。</p></div>' +
@@ -2561,7 +2668,7 @@
             '</select></div>' +
           '<div class="field"><label class="lbl">优先级</label><div class="seg seg-wide">' +
             [1, 2, 3].map(function (p) {
-              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === quick().priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
+              return '<label><input type="radio" name="priority" value="' + p + '"' + (p === DEFAULT_ENTRY_ATTRS.priority ? ' checked' : '') + '><span>' + PRIORITY_LABEL[p] + '</span></label>';
             }).join('') +
           '</div></div>' +
         '</div>' +
@@ -3485,7 +3592,8 @@
         break;
       }
       case 'dismiss-hint': ui.hintClosed = true; render(); break;
-      case 'sort-ddl': ui.todaySort = 'ddl'; render(); break;
+      case 'sort-today': setTodaySort(el.getAttribute('data-sort')); render(); break;
+      case 'sort-ddl': ui.todaySort = 'ddl'; ui.todayDir = 'asc'; render(); break;
       case 'open-ddl-list': openDdlList(); break;
       case 'reset-ddl-filter': ui.projectDdl = 'all'; ui.projectSort = 'default'; render(); break;
       case 'reset-demo': confirmReset(); break;
@@ -3591,7 +3699,14 @@
       if (p) { p.status = el.value; Store.save(); toast('项目状态已更新'); render(); }
       return;
     }
-    if (el.id === 'today-sort') { ui.todaySort = el.value; render(); return; }
+    if (el.id === 'today-sort') {
+      if (TODAY_SORT_DEFAULT_DIR[el.value]) {
+        ui.todaySort = el.value;
+        ui.todayDir = TODAY_SORT_DEFAULT_DIR[el.value];
+      }
+      render();
+      return;
+    }
     if (el.id === 'project-sort') { ui.projectSort = el.value; render(); return; }
     if (el.id === 'project-ddl') { ui.projectDdl = el.value; render(); return; }
     if (el.id === 'hide-assist') { ui.hideAssist = el.checked; render(); return; }

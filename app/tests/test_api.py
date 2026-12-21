@@ -21,6 +21,11 @@ def test_empty_state_has_inbox_project(client: TestClient) -> None:
     assert state["projects"][0]["id"] == "inbox"
     assert state["tasks"] == []
     assert state["inboxItems"] == []
+    # Collection / entry defaults: not important, not urgent, low priority.
+    quick = state["settings"]["quick"]
+    assert quick["importance"] == "normal"
+    assert quick["urgency"] == "normal"
+    assert quick["priority"] == 3
 
 
 def test_demo_reset_and_persistence(data_dir: Path) -> None:

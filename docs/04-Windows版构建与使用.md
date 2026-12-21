@@ -21,10 +21,10 @@ PyInstaller --onedir → 便携目录 → zip
 
 ## 1.1 下载
 
-- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB）
+- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-22 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`11697f689452ba56406c9c12866f46bf3d7c8f0eab60bf3d2fc32453211e3ff6`
-- 这个 release 由 commit `1b6756f` 构建；之后 main 上只追加了测试与文档，可执行文件未变。
+- SHA256：`7b44808983aeb7d4e3e7d542e60e553c41336cc8f23cd0ac36cecff5bb0bfbff`
+- 当前 asset 由 commit `2e50025` 构建（run [50847248284](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50847248284)），包含收集默认属性、今日表头排序与 Windows 开机自启动；最初发布版本由 commit `1b6756f` 构建。
 
 ## 2. 交付形态
 
@@ -177,3 +177,17 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
 - 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。
+
+### 2026-12-22 更新便携包（功能迭代）
+
+- 迭代内容：
+  - 收集 / 录入默认四象限为「不重要 · 不紧急」、优先级为「低」
+  - 今日工作台默认按优先级排序，表头支持点击自定义排序与升降序切换
+  - Windows 数据管理新增开机自启动开关（当前用户启动文件夹，无需 admin、不写注册表；便携目录移动后启动时自动刷新路径）
+- 先验证 Windows 编译：
+  - run [50846251633](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50846251633)（commit `01a7ebf`）成功，确认 Windows 构建链路正常
+- 最终构建：
+  - run [50847248284](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50847248284)（commit `2e50025`）成功：pytest 25 项通过、PyInstaller 打包、`--smoke-test` 自检通过
+  - 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,812,514 字节，SHA256 `7b44808983aeb7d4e3e7d542e60e553c41336cc8f23cd0ac36cecff5bb0bfbff`
+  - 已更新到现有 [v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview) release，替换旧 asset
+- 仍需真机验收：开机自启动在真实 Windows 登录后的行为、移动便携目录后的路径刷新、以及上一节列出的桌面交互项。

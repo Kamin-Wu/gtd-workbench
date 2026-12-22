@@ -1,6 +1,6 @@
-# GTD 工作台 · 本地版
+# GTD 工作台 · 本地 / Web 版
 
-FastAPI + SQLite + 现有 Web UI + pywebview 的本地 GTD 桌面应用。
+FastAPI + SQLite + 现有 Web UI + pywebview 的本地 GTD 桌面应用；同一套后端也可部署为 Web 服务。
 
 ## 开发运行
 
@@ -13,6 +13,18 @@ python3.12 -m venv .venv
 ```
 
 数据默认在 `app/.data/gtd.sqlite`（开发模式），也可以设置 `GTD_DATA_DIR`。
+
+## Web 服务器（多设备访问）
+
+```bash
+cd app
+PYTHONPATH=src GTD_HOST=0.0.0.0 GTD_PORT=8765 \
+GTD_TOKEN='换成长随机口令' GTD_DATA_DIR=/var/lib/gtd-workbench \
+.venv/bin/python -m gtd_app.main
+```
+
+浏览器打开 `http://<服务器IP>:8765/`，输入 `GTD_TOKEN` 即可。首次进入会显示访问口令登录页。
+完整部署说明、Docker Compose、HTTPS 反向代理和手机访问见仓库 `docs/05-Web端部署.md`。
 
 ## macOS 打包
 

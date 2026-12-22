@@ -21,3 +21,7 @@ app/.pyinstaller-windows/
 
 releases/
 .secrets/
+
+# Web server deployment
+.env
+/data/

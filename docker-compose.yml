@@ -1,0 +1,13 @@
+services:
+  gtd-workbench:
+    build: .
+    ports:
+      - "8765:8765"
+    environment:
+      GTD_HOST: 0.0.0.0
+      GTD_PORT: 8765
+      GTD_DATA_DIR: /data
+      GTD_TOKEN: ${GTD_TOKEN:?set GTD_TOKEN in .env}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

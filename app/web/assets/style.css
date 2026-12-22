@@ -938,6 +938,9 @@ body.is-dragging .project-item { outline: 1px dashed #dbe3f8; }
   height: 34px; padding: 0 16px; border: 0; border-radius: 9px;
   background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
 }
+.login-card form { display: flex; flex-direction: column; gap: 10px; }
+.login-card .input { text-align: center; font-size: 14px; }
+.login-card .login-error { min-height: 18px; margin: 10px 0 0; color: var(--red); font-size: 12px; }
 
 /* ==========================================================================
    周期任务
@@ -1076,4 +1079,25 @@ h2[data-project-title]:hover,
   outline: 2px dashed var(--accent) !important;
   outline-offset: 2px;
   box-shadow: 0 0 0 4px rgba(59, 91, 219, .08);
+}
+
+
+/* ---------------- Web / 手机访问 ---------------- */
+@media (max-width: 860px) {
+  /* 手机端仍保留 64px 图标栏，但恢复数据管理入口 */
+  .link-btn { display: block; width: 100%; margin-top: 5px; padding: 0; font-size: 10px; line-height: 1.25; text-align: center; white-space: normal; }
+  .sync-status { text-align: center; padding-left: 0; }
+}
+@media (max-width: 600px) {
+  .main { padding: 14px 10px 76px; }
+  .page-title h1 { font-size: 18px; }
+  .stats { gap: 8px; }
+  .field-row { grid-template-columns: 1fr; }
+  .cell-task { min-width: 170px; }
+  .drawer { width: 100%; max-width: 100vw; }
+  .drawer-foot, .modal-foot { flex-wrap: wrap; }
+  .drawer-foot .btn, .modal-foot .btn { flex: 1 1 auto; }
+  .drawer-foot .spacer, .modal-foot .spacer { display: none; }
+  .modal-overlay { padding: 10px; }
+  .modal { max-height: 94vh; }
 }

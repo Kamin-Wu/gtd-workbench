@@ -2,7 +2,7 @@
 
 本地优先的 GTD 桌面应用。把在 Excel 里维护的「工作池 + 当日工作计划」升级为「项目 → 行动项 + 收集箱 + 每日计划 + 复盘」。
 
-**当前状态：macOS 本地版 MVP 可运行；Windows 便携版预览已构建并发布（[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)），待真实 Windows 桌面验收。**
+**当前状态：macOS 本地版 MVP 可运行；Windows 便携版预览已构建并发布（[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)），待真实 Windows 桌面验收；Web 服务器模式已支持部署到服务器，供 Mac / Windows / Android 浏览器共同维护一份数据。**
 
 ## 界面预览
 
@@ -35,6 +35,7 @@
 - **拖拽与提示**：任务拖到「今日工作台」加入今天、拖到其他项目即移动、项目拖拽排序、四象限卡片拖拽改变重要/紧急；图标按钮中文悬停提示。
 - **本地数据**：SQLite 自动保存，任务 / 项目详情侧边栏、收集项编辑和周期模板编辑修改后自动保存，无需手动点保存；JSON 备份导出 / 导入，数据管理里可清空或载入演示数据。
 - **Windows 开机自启动**：Windows 版「数据管理」可开启 / 关闭开机自启动，只写入当前用户启动文件夹，不需要管理员权限，也不写注册表。
+- **Web 多端访问**：同一套页面可部署到服务器，用访问口令登录；Mac / Windows / Android 浏览器共享同一个 SQLite 数据，页面空闲时自动拉取其他设备的更新。
 
 ## 运行开发版
 
@@ -47,6 +48,17 @@ python3.12 -m venv .venv
 ```
 
 开发数据默认在 `app/.data/gtd.sqlite`；首次启动是空白数据，可在「数据管理」里载入演示数据。
+
+## Web 服务器 / 多设备访问
+
+```bash
+cd app
+GTD_HOST=0.0.0.0 GTD_PORT=8765 \
+GTD_TOKEN="换成长随机口令" GTD_DATA_DIR=/var/lib/gtd-workbench \
+PYTHONPATH=src .venv/bin/python -m gtd_app.main
+```
+
+浏览器打开 `http://<服务器IP>:8765/`，输入 `GTD_TOKEN` 即可。也可以用仓库根目录的 `Dockerfile` / `docker-compose.yml` 部署。完整说明（认证、HTTPS 反向代理、数据备份、多设备同步、手机访问）见 [Web 端部署](docs/05-Web端部署.md)。
 
 ### 下载 Windows 便携版
 
@@ -92,6 +104,7 @@ SQLite（WAL）
 
 - 后端：FastAPI + Pydantic + SQLite，全量快照读写与校验。
 - 桌面壳：pywebview；打包：PyInstaller。
+- Web 服务器：同一 FastAPI + UI 直接以 `python -m gtd_app.main` 运行，口令登录 + 多端轮询刷新，见 [Web 端部署](docs/05-Web端部署.md)。
 - 测试：pytest 后端 + headless Chrome 前端流程自检。
 
 详细设计见 [docs/03-技术选型与架构.md](docs/03-技术选型与架构.md)。
@@ -124,7 +137,8 @@ gtd/
 | macOS MVP | 核心闭环 + 本地存储 + 打包 | **已完成，待自用验收** |
 | Windows 便携版 | 同栈 pywebview + PyInstaller，免 admin | **预览包已发布，待真机验收** |
 | 自用打磨 | 按验收清单修问题、Intel 构建、自动备份 | 下一步 |
-| Android | 独立客户端 / PWA | 待定 |
+| Web 服务器 | 同一服务 + 浏览器多端访问 | **已支持，轮询同步** |
+| Android | 浏览器访问已可用；独立客户端 / PWA | 待定 |
 | Excel 迁移 | 历史项目、行动项、计划导入 | 后续评估 |
 
 ## 设计基线

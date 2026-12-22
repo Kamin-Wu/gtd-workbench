@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, autostart
@@ -34,27 +34,45 @@ def create_app(token: Optional[str] = None, data_dir: Optional[Path] = None) -> 
             supplied = request.headers.get("X-GTD-Token") or request.query_params.get("token")
             if not supplied or not hmac.compare_digest(supplied, token):
                 return JSONResponse({"detail": "unauthorized"}, status_code=401)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     def current_state() -> AppState:
-        state = db.load_state()
+        with write_lock:
+            state = db.load_state()
         return state if state is not None else empty_state()
 
-    def with_lock_save(state: AppState) -> None:
+    def current_state_with_revision() -> tuple[AppState, str]:
+        with write_lock:
+            state = db.load_state()
+            revision = db.updated_at() or ""
+        return (state if state is not None else empty_state(), revision)
+
+    def with_lock_save(state: AppState) -> str:
         with write_lock:
             db.save_state(state)
+            return db.updated_at() or ""
 
     @app.get("/api/health")
     def health() -> dict:
         return {"ok": True, "version": __version__}
 
     @app.get("/api/state", response_model=AppState)
-    def get_state() -> AppState:
-        return current_state()
+    def get_state(response: Response) -> AppState:
+        state, revision = current_state_with_revision()
+        response.headers["X-GTD-Revision"] = revision
+        return state
+
+    @app.get("/api/revision")
+    def revision() -> dict:
+        with write_lock:
+            return {"revision": db.updated_at() or ""}
 
     def save_state_payload(state: AppState) -> dict:
-        with_lock_save(state)
-        return {"ok": True, "updatedAt": db.updated_at()}
+        revision = with_lock_save(state)
+        return {"ok": True, "updatedAt": revision, "revision": revision}
 
     @app.put("/api/state")
     def put_state(state: AppState) -> dict:
@@ -66,9 +84,10 @@ def create_app(token: Optional[str] = None, data_dir: Optional[Path] = None) -> 
         return save_state_payload(state)
 
     @app.post("/api/reset", response_model=AppState)
-    def reset(payload: ResetRequest) -> AppState:
+    def reset(payload: ResetRequest, response: Response) -> AppState:
         state = demo_state() if payload.mode == "demo" else empty_state()
-        with_lock_save(state)
+        revision = with_lock_save(state)
+        response.headers["X-GTD-Revision"] = revision
         return state
 
     @app.get("/api/autostart")
@@ -93,8 +112,9 @@ def create_app(token: Optional[str] = None, data_dir: Optional[Path] = None) -> 
         )
 
     @app.post("/api/import", response_model=AppState)
-    def import_state(state: AppState = Body(...)) -> AppState:
-        with_lock_save(state)
+    def import_state(response: Response, state: AppState = Body(...)) -> AppState:
+        revision = with_lock_save(state)
+        response.headers["X-GTD-Revision"] = revision
         return state
 
     web_dir = resource_dir() / "web"

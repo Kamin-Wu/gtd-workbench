@@ -404,13 +404,49 @@
   function showLoadError(err) {
     console.error(err);
     document.body.innerHTML = '<div class="boot-error"><div class="boot-card">' +
-      '<h2>无法连接本地数据服务</h2>' +
-      '<p>请重新启动 GTD 工作台。如果问题持续，请查看数据目录下的 error.log。</p>' +
+      '<h2>无法连接数据服务</h2>' +
+      '<p>请确认服务已启动并检查网络；桌面版可查看数据目录下的 error.log。</p>' +
       '<button onclick="location.reload()">重试</button></div></div>';
+  }
+
+  function showLogin() {
+    document.body.innerHTML = '<div class="boot-error"><div class="boot-card login-card">' +
+      '<h2>GTD 工作台</h2>' +
+      '<p>此服务器启用了访问保护，请输入部署时设置的访问口令。</p>' +
+      '<form id="login-form" autocomplete="off">' +
+        '<input class="input" id="login-token" type="password" placeholder="访问口令" autocomplete="current-password" required>' +
+        '<button type="submit" class="btn btn-primary">进入</button>' +
+      '</form>' +
+      '<p class="login-error" id="login-error"></p>' +
+    '</div></div>';
+    var form = document.getElementById('login-form');
+    var input = document.getElementById('login-token');
+    var error = document.getElementById('login-error');
+    if (input) input.focus();
+    if (!form) return;
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var value = input ? input.value.trim() : '';
+      if (!value) return;
+      if (error) error.textContent = '';
+      window.GTD_API.setToken(value);
+      try {
+        await window.GTD_API.getStateSnapshot();
+        location.reload();
+      } catch (err) {
+        if (err && err.status === 401) {
+          window.GTD_API.setToken('');
+          if (error) error.textContent = '口令不正确，请重试。';
+        } else if (error) {
+          error.textContent = '连接失败：' + (err && err.message ? err.message : err);
+        }
+      }
+    });
   }
 
   var Store = {
     data: null,
+    revision: '',
     _saving: false,
     _dirty: false,
     _failed: false,
@@ -419,7 +455,9 @@
 
     load: async function () {
       if (!window.GTD_API) throw new Error('GTD_API missing');
-      this.data = await window.GTD_API.getState();
+      var snapshot = await window.GTD_API.getStateSnapshot();
+      this.data = snapshot.state;
+      this.revision = snapshot.revision || '';
       this.ensureSettings();
     },
 
@@ -469,9 +507,10 @@
       self._dirty = false;
       var snapshot = self.data;
       setSync('saving');
-      window.GTD_API.saveState(snapshot).then(function () {
+      window.GTD_API.saveState(snapshot).then(function (result) {
         self._failed = false;
         self._warned = false;
+        if (result && result.revision) self.revision = result.revision;
         setSync('saved');
       }).catch(function (err) {
         console.error('save failed', err);
@@ -496,6 +535,14 @@
     reset: async function (mode) {
       this.data = await window.GTD_API.reset(mode || 'empty');
       this.ensureSettings();
+      await this.syncRevision();
+    },
+
+    syncRevision: async function () {
+      try {
+        var result = await window.GTD_API.getRevision();
+        this.revision = result && result.revision ? result.revision : '';
+      } catch (err) { /* 取版本失败时忽略，下一次轮询会重试 */ }
     },
     project: function (id) {
       return this.data.projects.filter(function (p) { return p.id === id; })[0] || null;
@@ -3684,7 +3731,7 @@
   function confirmReset() {
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>数据管理</h2>' +
-        '<p>数据保存在本机 SQLite，修改会自动保存。建议定期导出备份。</p></div>' +
+        '<p>数据保存在 SQLite，修改会自动保存。建议定期导出备份。</p></div>' +
         '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
         '<div class="data-row" id="autostart-row" style="display:none"><div><b>开机自启动（Windows）</b>' +
@@ -3698,6 +3745,9 @@
           '<button type="button" class="btn btn-sm btn-danger" data-action="reset-empty-data">清空</button></div>' +
         '<div class="data-row"><div><b>载入演示数据</b><span>恢复一组示例项目，方便体验功能</span></div>' +
           '<button type="button" class="btn btn-sm" data-action="reset-demo-data">载入</button></div>' +
+        '<div class="data-row" id="logout-row" style="' + (window.GTD_API.hasPersistentToken() ? '' : 'display:none') + '">' +
+          '<div><b>退出当前浏览器登录</b><span>清除此浏览器保存的访问口令</span></div>' +
+          '<button type="button" class="btn btn-sm" data-action="logout-web">退出</button></div>' +
       '</div>' +
       '<div class="modal-foot"><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">关闭</button></div>'
@@ -4253,6 +4303,10 @@
       case 'reset-demo-data': doReset('demo'); break;
       case 'export-data': exportData(); break;
       case 'import-data': importData(); break;
+      case 'logout-web':
+        if (window.GTD_API) window.GTD_API.setToken('');
+        location.reload();
+        break;
       case 'confirm-pending':
         var fn = pendingConfirm;
         pendingConfirm = null;
@@ -4466,6 +4520,48 @@
     }
   }
 
+  var remoteSyncBusy = false;
+  function canPullRemoteState() {
+    if (document.hidden) return false;
+    if (Store._saving || Store._dirty) return false;
+    if (drawerAutosaveDirty || modalAutosaveDirty) return false;
+    if (drawerRoot.querySelector('.drawer') || modalRoot.querySelector('.modal')) return false;
+    if (document.querySelector('.inline-input')) return false;
+    if (dragPayload) return false;
+    if (document.querySelector('[data-popover]')) return false;
+    var active = document.activeElement;
+    if (active && /^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return false;
+    return true;
+  }
+
+  async function pullRemoteState(announce) {
+    if (remoteSyncBusy || !window.GTD_API || !canPullRemoteState()) return;
+    remoteSyncBusy = true;
+    var startRevision = Store.revision;
+    try {
+      var info = await window.GTD_API.getRevision();
+      var revision = info && info.revision ? info.revision : '';
+      if (!revision || revision === Store.revision) return;
+      var snapshot = await window.GTD_API.getStateSnapshot();
+      if (!canPullRemoteState()) return;
+      if (Store.revision !== startRevision) return;
+      if (!snapshot.revision || snapshot.revision === Store.revision) return;
+      Store.data = snapshot.state;
+      Store.revision = snapshot.revision || '';
+      Store.ensureSettings();
+      ensureRecurringTasks();
+      clearTodayOrder();
+      clearSelection();
+      render();
+      setSync('saved');
+      if (announce !== false) toast('已同步其他设备的更新');
+    } catch (err) {
+      /* 网络/鉴权问题留给下一次轮询；不要用报错打断当前编辑 */
+    } finally {
+      remoteSyncBusy = false;
+    }
+  }
+
   /* ------------------------------------------------------------------ *
    * 启动
    * ------------------------------------------------------------------ */
@@ -4474,6 +4570,10 @@
       await Store.load();
       ensureRecurringTasks();
     } catch (err) {
+      if (err && err.status === 401) {
+        showLogin();
+        return;
+      }
       showLoadError(err);
       return;
     }
@@ -4498,6 +4598,7 @@
               Store.data = state;
               Store.ensureSettings();
               ensureRecurringTasks();
+              await Store.syncRevision();
               ui.date = todayStr();
               ui.projectId = 'inbox';
               clearTodayOrder();
@@ -4549,14 +4650,23 @@
       if (added) render();
     }
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) refreshRecurringTasks();
+      if (!document.hidden) {
+        refreshRecurringTasks();
+        pullRemoteState();
+      }
     });
-    window.addEventListener('focus', refreshRecurringTasks);
+    window.addEventListener('focus', function () {
+      refreshRecurringTasks();
+      pullRemoteState();
+    });
     setInterval(function () {
       if (document.hidden) return;
       var added = ensureRecurringTasks();
       if (added) render();
     }, 5 * 60 * 1000);
+    setInterval(function () {
+      if (!document.hidden) pullRemoteState();
+    }, 8000);
     window.addEventListener('pagehide', function () {
       flushDrawerAutosave();
       flushModalAutosave();

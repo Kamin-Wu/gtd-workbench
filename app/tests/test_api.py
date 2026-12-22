@@ -114,9 +114,37 @@ def test_export_and_import(client: TestClient) -> None:
 
 def test_token_guard(data_dir: Path) -> None:
     client = TestClient(create_app(token="secret", data_dir=data_dir))
+    assert client.get("/").status_code == 200
     assert client.get("/api/state").status_code == 401
     assert client.get("/api/state", headers={"X-GTD-Token": "secret"}).status_code == 200
     assert client.get("/api/state?token=secret").status_code == 200
+    assert client.get("/api/revision").status_code == 401
+    assert client.get("/api/revision", headers={"X-GTD-Token": "secret"}).status_code == 200
+
+
+def test_state_revision_header_and_endpoint(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-revision",
+            "projectId": "inbox",
+            "title": "版本号测试",
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    revision = res.json()["revision"]
+    assert revision
+    state_res = client.get("/api/state")
+    assert state_res.headers["X-GTD-Revision"] == revision
+    assert client.get("/api/revision").json()["revision"] == revision
+    assert state_res.headers.get("cache-control") == "no-store"
 
 
 def test_empty_and_demo_seed_models() -> None:

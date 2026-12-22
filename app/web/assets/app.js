@@ -160,6 +160,10 @@
     project: '项目', resp: '责任', quad: '四象限', time: '当日耗时'
   };
   var TODAY_FILTER_KEYS = ['project', 'resp', 'quad', 'prio', 'status', 'time'];
+  var PROJECT_FILTER_KEYS = ['resp', 'quad', 'prio', 'status'];
+  var PROJECT_SORT_DEFAULT_DIR = {
+    priority: 'asc', title: 'asc', resp: 'asc', quad: 'asc', status: 'asc', ddl: 'asc'
+  };
 
   function recurrenceOptions(selected) {
     return Object.keys(RECURRENCE_INFO).map(function (key) {
@@ -348,7 +352,7 @@
       var task = Store.task(taskId);
       if (!task) return;
       startInlineEdit(taskTitle, task.title, function (value) {
-        freezeTodayOrder();
+        freezeTaskOrder();
         task.title = value;
         Store.save();
         render();
@@ -601,7 +605,11 @@
     todayOrderDate: null,  // 属性编辑后冻结当前日期列表顺序，避免行立即跳动
     todayOrderIds: null,
     todayFilters: { project: '', resp: '', quad: '', prio: '', status: '', time: '' },
-    projectSort: 'default',// 项目任务排序：default | ddl | priority
+    projectSort: 'priority', // 项目任务排序：priority | status | ddl | title | resp | quad
+    projectDir: 'asc',
+    projectOrderProjectId: null,
+    projectOrderIds: null,
+    projectFilters: { resp: '', quad: '', prio: '', status: '' },
     projectDdl: 'all',     // 项目 DDL 筛选：all | overdue | today | soon
     hintClosed: false
   };
@@ -1107,6 +1115,139 @@
     '</th>';
   }
 
+  function clearProjectFilters() {
+    ui.projectDdl = 'all';
+    ui.projectFilters = { resp: '', quad: '', prio: '', status: '' };
+  }
+
+  function projectFiltersActive() {
+    if (ui.projectDdl && ui.projectDdl !== 'all') return true;
+    var filters = ui.projectFilters || {};
+    for (var i = 0; i < PROJECT_FILTER_KEYS.length; i += 1) {
+      if (filters[PROJECT_FILTER_KEYS[i]]) return true;
+    }
+    return false;
+  }
+
+  function projectTaskMatchesFilter(task) {
+    var f = ui.projectFilters || {};
+    if (f.resp && task.monkey !== f.resp) return false;
+    if (f.quad && quadrantOf(task) !== f.quad) return false;
+    if (f.prio && String(task.priority) !== String(f.prio)) return false;
+    if (f.status && task.status !== f.status) return false;
+    return true;
+  }
+
+  function projectFilterSelect(key, label, options) {
+    var current = (ui.projectFilters || {})[key] || '';
+    return '<select class="select-compact project-filter" data-project-filter="' + key + '" aria-label="筛选' + label + '">' +
+      '<option value="">全部</option>' +
+      (options || []).map(function (opt) {
+        return '<option value="' + esc(opt.value) + '"' + (String(opt.value) === String(current) ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
+      }).join('') +
+    '</select>';
+  }
+
+  function clearProjectOrder() {
+    ui.projectOrderProjectId = null;
+    ui.projectOrderIds = null;
+  }
+
+  function freezeProjectOrder() {
+    if (currentRoute() !== 'projects') return;
+    var projectId = ui.projectId;
+    if (!projectId || projectId === RECURRING_PROJECT_ID) return;
+    if (ui.projectOrderProjectId === projectId && ui.projectOrderIds) return;
+    var all = Store.tasksOfProject(projectId);
+    if (!all.length) return;
+    ui.projectOrderProjectId = projectId;
+    ui.projectOrderIds = sortProjectTasks(all).map(function (task) { return task.id; });
+  }
+
+  function applyProjectOrder(tasks, orderIds) {
+    var positions = {};
+    tasks.forEach(function (task, index) { positions[task.id] = index; });
+    var rank = {};
+    (orderIds || []).forEach(function (id, index) { rank[id] = index; });
+    return tasks.slice().sort(function (a, b) {
+      var ar = rank[a.id];
+      var br = rank[b.id];
+      if (ar != null && br != null) return ar - br;
+      if (ar != null) return -1;
+      if (br != null) return 1;
+      return positions[a.id] - positions[b.id];
+    });
+  }
+
+  function setProjectSort(key) {
+    if (!PROJECT_SORT_DEFAULT_DIR[key]) return;
+    clearProjectOrder();
+    if (ui.projectSort === key) {
+      ui.projectDir = ui.projectDir === 'desc' ? 'asc' : 'desc';
+    } else {
+      ui.projectSort = key;
+      ui.projectDir = PROJECT_SORT_DEFAULT_DIR[key];
+    }
+  }
+
+  function freezeTaskOrder() {
+    if (currentRoute() === 'today') freezeTodayOrder();
+    else if (currentRoute() === 'projects') freezeProjectOrder();
+  }
+
+  function projectSortValue(task, key) {
+    if (key === 'title') return task.title || '';
+    if (key === 'resp') return RESP_ORDER.indexOf(task.monkey);
+    if (key === 'quad') return QUAD_ORDER.indexOf(quadrantOf(task));
+    if (key === 'status') return TODAY_STATUS_ORDER[task.status] == null ? 99 : TODAY_STATUS_ORDER[task.status];
+    if (key === 'ddl') return task.plannedEnd || '9999-12-31';
+    return Number(task.priority) || 3;
+  }
+
+  function sortProjectTasks(tasks) {
+    var key = PROJECT_SORT_DEFAULT_DIR[ui.projectSort] ? ui.projectSort : 'priority';
+    var dir = ui.projectDir === 'desc' ? 'desc' : 'asc';
+    return tasks.slice().sort(function (a, b) {
+      var ad = isDone(a), bd = isDone(b);
+      if (ad !== bd) return ad ? 1 : -1;
+      if (key === 'ddl' && !!a.plannedEnd !== !!b.plannedEnd) return a.plannedEnd ? -1 : 1;
+      var d = compareSortValues(projectSortValue(a, key), projectSortValue(b, key), dir);
+      if (d) return d;
+      if (key !== 'priority') {
+        d = (Number(a.priority) || 3) - (Number(b.priority) || 3);
+        if (d) return d;
+      }
+      if (key !== 'status') {
+        d = compareSortValues(projectSortValue(a, 'status'), projectSortValue(b, 'status'), 'asc');
+        if (d) return d;
+      }
+      if (key !== 'ddl') {
+        var ap = a.plannedEnd || '9999-12-31';
+        var bp = b.plannedEnd || '9999-12-31';
+        if (ap !== bp) return ap.localeCompare(bp);
+      }
+      d = String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN');
+      if (d) return d;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+
+  function projectTh(key, label, style, filterHtml) {
+    var active = ui.projectSort === key;
+    var dir = ui.projectDir === 'desc' ? 'desc' : 'asc';
+    var arrow = active ? (dir === 'desc' ? '↓' : '↑') : '↕';
+    var tip = active
+      ? '当前' + (dir === 'desc' ? '降序' : '升序') + '，点击切换'
+      : '点击按「' + label + '」排序';
+    return '<th' + (style ? ' style="' + style + '"' : '') +
+      (active ? ' aria-sort="' + (dir === 'desc' ? 'descending' : 'ascending') + '"' : '') + '>' +
+      '<button type="button" class="th-sort-btn' + (active ? ' is-sorted' : '') + '" data-action="sort-project" data-sort="' + key + '" data-tip="' + tip + '">' +
+        label + '<span class="sort-ind" aria-hidden="true">' + arrow + '</span>' +
+      '</button>' +
+      (filterHtml ? '<div class="th-filter">' + filterHtml + '</div>' : '') +
+    '</th>';
+  }
+
   function ddlOverview(limit) {
     var tasks = Store.data.tasks.filter(function (t) { return !isDone(t) && t.plannedEnd; });
     tasks.sort(function (a, b) { return a.plannedEnd.localeCompare(b.plannedEnd); });
@@ -1257,7 +1398,7 @@
       ])
     };
     var clearFilterHtml = hasFilters
-      ? '<button type="button" class="today-filter-clear" data-action="clear-today-filters">清除筛选</button>'
+      ? '<button type="button" class="filter-clear" data-action="clear-today-filters">清除筛选</button>'
       : '';
 
     var hint = (!ui.hintClosed && isToday) ? (
@@ -1405,17 +1546,8 @@
       if (ui.projectDdl === 'soon') return due.state === 'today' || due.state === 'soon';
       return true;
     });
-    tasks.sort(function (a, b) {
-      var aa = isDone(a) ? 1 : 0, bb = isDone(b) ? 1 : 0;
-      if (aa !== bb) return aa - bb;
-      if (ui.projectSort === 'ddl') {
-        var ap = a.plannedEnd || '9999-12-31';
-        var bp = b.plannedEnd || '9999-12-31';
-        if (ap !== bp) return ap.localeCompare(bp);
-      }
-      return a.priority - b.priority;
-    });
-    return tasks;
+    tasks = tasks.filter(projectTaskMatchesFilter);
+    return sortProjectTasks(tasks);
   }
 
   function viewProjects() {
@@ -1439,6 +1571,7 @@
 
     var project = Store.project(ui.projectId) || Store.project('inbox');
     var listHtml = projects.map(projectItem).join('') || '<div class="pi-empty">没有匹配的项目</div>';
+    if (ui.projectOrderProjectId && ui.projectOrderProjectId !== project.id) clearProjectOrder();
     if (project.id === RECURRING_PROJECT_ID) {
       return viewRecurringProject(project, listHtml);
     }
@@ -1446,16 +1579,37 @@
     var stats = Store.projectStats(project.id);
     var allTasks = Store.tasksOfProject(project.id);
     var tasks = projectTasks(project.id);
+    if (ui.projectOrderProjectId === project.id && ui.projectOrderIds) {
+      tasks = applyProjectOrder(tasks, ui.projectOrderIds);
+    }
+    var hasProjectFilters = projectFiltersActive();
+    var projectFilterHtml = {
+      resp: projectFilterSelect('resp', '责任', RESP_ORDER.map(function (key) {
+        return { value: key, label: RESP_INFO[key].short };
+      })),
+      quad: projectFilterSelect('quad', '四象限', QUAD_ORDER.map(function (key) {
+        return { value: key, label: QUAD_INFO[key].short };
+      })),
+      prio: projectFilterSelect('prio', '优先级', [1, 2, 3].map(function (p) {
+        return { value: String(p), label: PRIORITY_LABEL[p] };
+      })),
+      status: projectFilterSelect('status', '状态', STATUS_ORDER.map(function (key) {
+        return { value: key, label: STATUS[key].label };
+      }))
+    };
+    var clearProjectFilterHtml = hasProjectFilters
+      ? '<button type="button" class="filter-clear" data-action="clear-project-filters">清除筛选</button>'
+      : '';
     var allSelected = tasks.length > 0 && tasks.every(function (t) { return ui.selected[t.id]; });
     var rows = tasks.map(projectTaskRow).join('');
     var body = rows;
     if (!body) {
       if (allTasks.length) {
-        body = '<tr><td colspan="8"><div class="empty">' + icon('filter') +
-          '<p>没有符合当前 DDL 筛选的行动项</p>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="reset-ddl-filter">清除筛选</button></div></td></tr>';
+        body = '<tr><td colspan="7"><div class="empty">' + icon('filter') +
+          '<p>没有符合筛选条件的行动项</p>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="clear-project-filters">清除筛选</button></div></td></tr>';
       } else {
-        body = '<tr><td colspan="8"><div class="empty">' + icon('folder') +
+        body = '<tr><td colspan="7"><div class="empty">' + icon('folder') +
           '<p>这个项目还没有行动项，可以直接新建，或在下面快速录入</p>' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="new-project-task" data-project="' + project.id + '">新建行动项</button></div></td></tr>';
       }
@@ -1507,9 +1661,16 @@
             '<span class="muted">拖拽任务到今日 / 其他项目；勾选可批量操作</span>' +
             '<span class="spacer"></span>' +
             '<select id="project-sort" class="select-compact" aria-label="项目任务排序">' +
-              '<option value="default"' + (ui.projectSort === 'ddl' ? '' : ' selected') + '>默认排序</option>' +
-              '<option value="ddl"' + (ui.projectSort === 'ddl' ? ' selected' : '') + '>DDL 最早</option>' +
-              '<option value="priority"' + (ui.projectSort === 'priority' ? ' selected' : '') + '>优先级</option>' +
+              [
+                { value: 'priority', label: '优先级' },
+                { value: 'status', label: '状态' },
+                { value: 'ddl', label: 'DDL 最早' },
+                { value: 'title', label: '行动项' },
+                { value: 'resp', label: '责任' },
+                { value: 'quad', label: '四象限' }
+              ].map(function (opt) {
+                return '<option value="' + opt.value + '"' + (ui.projectSort === opt.value ? ' selected' : '') + '>' + opt.label + '</option>';
+              }).join('') +
             '</select>' +
             '<select id="project-ddl" class="select-compact" aria-label="DDL 筛选">' +
               '<option value="all"' + (ui.projectDdl === 'all' ? ' selected' : '') + '>全部 DDL</option>' +
@@ -1517,15 +1678,21 @@
               '<option value="today"' + (ui.projectDdl === 'today' ? ' selected' : '') + '>今天截止</option>' +
               '<option value="soon"' + (ui.projectDdl === 'soon' ? ' selected' : '') + '>3 天内</option>' +
             '</select>' +
-            '<span class="muted">共 ' + tasks.length + ' 条行动项</span>' +
+            '<span class="muted">' + (hasProjectFilters
+              ? '筛选后 ' + tasks.length + ' / 共 ' + allTasks.length + ' 条行动项'
+              : '共 ' + allTasks.length + ' 条行动项') + '</span>' +
           '</div>' +
           bulkBar() +
           quickBar({ scope: 'project', project: project }) +
           '<div class="table-scroll" style="margin-top:10px"><table class="grid">' +
             '<thead><tr>' +
               '<th style="width:38px"><input type="checkbox" id="select-all-tasks"' + (allSelected ? ' checked' : '') + ' aria-label="全选" data-tip="全选 / 取消全选"></th>' +
-              '<th>行动项</th><th style="width:96px">责任</th><th style="width:108px">四象限</th>' +
-              '<th style="width:70px">优先级</th><th style="width:102px">状态</th><th style="width:68px"></th>' +
+              projectTh('title', '行动项', null, clearProjectFilterHtml) +
+              projectTh('resp', '责任', 'width:96px', projectFilterHtml.resp) +
+              projectTh('quad', '四象限', 'width:108px', projectFilterHtml.quad) +
+              projectTh('priority', '优先级', 'width:70px', projectFilterHtml.prio) +
+              projectTh('status', '状态', 'width:102px', projectFilterHtml.status) +
+              '<th style="width:68px"></th>' +
             '</tr></thead>' +
             '<tbody>' + body + '</tbody>' +
           '</table></div>' +
@@ -2192,7 +2359,7 @@
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
         '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。修改任务属性时不会立即重排当前列表，点击表头、切换日期或重新进入页面后恢复排序。表头下方还可按项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时筛选，工作项列头顶可点「清除筛选」。</p>' +
-        '<p>项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
+        '<p>项目页行动项清单也支持表头排序（行动项 / 责任 / 四象限 / 优先级 / 状态）和表头筛选（责任 / 四象限 / 优先级 / 状态），并保留 DDL 排序与「逾期 / 今天截止 / 3 天内」筛选；修改属性时保持当前行顺序。</p>' +
         '<p>任务行和普通项目卡片会默认显示截止时间；没设置时显示「未设截止」。「独立任务」「周期性任务」两张特殊卡片不显示截止。</p>' +
       '</div>' +
 
@@ -2736,7 +2903,7 @@
     }
     var projectId = fd.get('projectId') || 'inbox';
     if (!Store.project(projectId)) projectId = 'inbox';
-    freezeTodayOrder();
+    freezeTaskOrder();
     t.title = title;
     t.projectId = projectId;
     t.notes = String(fd.get('notes') || '').trim();
@@ -3765,6 +3932,8 @@
       ui.projectId = 'inbox';
       clearTodayOrder();
       clearTodayFilters();
+      clearProjectFilters();
+      clearProjectOrder();
       clearSelection();
       ui.hideAssist = false;
       ui.hintClosed = false;
@@ -3839,7 +4008,7 @@
     function apply(mins) {
       var num = Math.round(Number(mins));
       if (!num || num < 1) return;
-      freezeTodayOrder();
+      freezeTaskOrder();
       if (!logMinutes(taskId, date, num)) { toast('记录失败'); return; }
       Store.save();
       closePopover();
@@ -4234,7 +4403,7 @@
       case 'complete-task': {
         var t = Store.task(id);
         if (t) {
-          freezeTodayOrder();
+          freezeTaskOrder();
           var next = completeTask(t);
           Store.save();
           toast(completionMessage(next));
@@ -4244,7 +4413,7 @@
       }
       case 'reopen-task': {
         var r = Store.task(id);
-        if (r) { freezeTodayOrder(); setStatus(r, r.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); render(); }
+        if (r) { freezeTaskOrder(); setStatus(r, r.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); render(); }
         break;
       }
       case 'return-to-pool': {
@@ -4296,8 +4465,10 @@
       case 'sort-today': setTodaySort(el.getAttribute('data-sort')); render(); break;
       case 'sort-ddl': clearTodayOrder(); ui.todaySort = 'ddl'; ui.todayDir = 'asc'; render(); break;
       case 'clear-today-filters': clearTodayFilters(); render(); break;
+      case 'sort-project': setProjectSort(el.getAttribute('data-sort')); render(); break;
+      case 'clear-project-filters': clearProjectFilters(); render(); break;
+      case 'reset-ddl-filter': clearProjectFilters(); render(); break;
       case 'open-ddl-list': openDdlList(); break;
-      case 'reset-ddl-filter': ui.projectDdl = 'all'; ui.projectSort = 'default'; render(); break;
       case 'reset-demo': confirmReset(); break;
       case 'reset-empty-data': doReset('empty'); break;
       case 'reset-demo-data': doReset('demo'); break;
@@ -4343,7 +4514,7 @@
       case 'drawer-complete': {
         var d = Store.task(ui.drawerTask);
         if (d) {
-          freezeTodayOrder();
+          freezeTaskOrder();
           var next = completeTask(d);
           Store.save();
           closeDrawer();
@@ -4354,12 +4525,12 @@
       }
       case 'drawer-close-task': {
         var c = Store.task(ui.drawerTask);
-        if (c) { freezeTodayOrder(); setStatus(c, 'closed'); Store.save(); closeDrawer(); toast('任务已关闭'); render(); }
+        if (c) { freezeTaskOrder(); setStatus(c, 'closed'); Store.save(); closeDrawer(); toast('任务已关闭'); render(); }
         break;
       }
       case 'drawer-reopen': {
         var rp = Store.task(ui.drawerTask);
-        if (rp) { freezeTodayOrder(); setStatus(rp, rp.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); refreshDrawer(); render(); }
+        if (rp) { freezeTaskOrder(); setStatus(rp, rp.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); refreshDrawer(); render(); }
         break;
       }
       case 'drawer-convert': convertTaskToProject(); break;
@@ -4368,7 +4539,7 @@
         if (!dl) break;
         var logDate = date || todayStr();
         var mins = Number(el.getAttribute('data-mins')) || 15;
-        freezeTodayOrder();
+        freezeTaskOrder();
         if (logMinutes(dl.id, logDate, mins)) {
           Store.save();
           toast('已记录 ' + (minutesText(mins) || mins + 'm'));
@@ -4384,7 +4555,7 @@
   function onDocChange(e) {
     var el = e.target;
     if (el.matches('select[data-action="set-status"]')) {
-      freezeTodayOrder();
+      freezeTaskOrder();
       var t = Store.task(el.getAttribute('data-id'));
       if (t) {
         var next = null;
@@ -4400,19 +4571,19 @@
       return;
     }
     if (el.matches('select[data-action="set-quad"]')) {
-      freezeTodayOrder();
+      freezeTaskOrder();
       var tq = Store.task(el.getAttribute('data-id'));
       if (tq) { setQuadrant(tq, el.value); Store.save(); render(); }
       return;
     }
     if (el.matches('select[data-action="set-prio"]')) {
-      freezeTodayOrder();
+      freezeTaskOrder();
       var tp = Store.task(el.getAttribute('data-id'));
       if (tp) { tp.priority = Number(el.value) || 3; Store.save(); render(); }
       return;
     }
     if (el.matches('select[data-action="set-resp"]')) {
-      freezeTodayOrder();
+      freezeTaskOrder();
       var tr = Store.task(el.getAttribute('data-id'));
       if (tr) { tr.monkey = el.value; Store.save(); render(); }
       return;
@@ -4437,7 +4608,21 @@
       render();
       return;
     }
-    if (el.id === 'project-sort') { ui.projectSort = el.value; render(); return; }
+    if (el.matches('[data-project-filter]')) {
+      if (!ui.projectFilters) clearProjectFilters();
+      ui.projectFilters[el.getAttribute('data-project-filter')] = el.value;
+      render();
+      return;
+    }
+    if (el.id === 'project-sort') {
+      clearProjectOrder();
+      if (PROJECT_SORT_DEFAULT_DIR[el.value]) {
+        ui.projectSort = el.value;
+        ui.projectDir = PROJECT_SORT_DEFAULT_DIR[el.value];
+      }
+      render();
+      return;
+    }
     if (el.id === 'project-ddl') { ui.projectDdl = el.value; render(); return; }
     if (el.id === 'hide-assist') { ui.hideAssist = el.checked; render(); return; }
     if (el.id === 'select-all-tasks') {
@@ -4603,6 +4788,8 @@
               ui.projectId = 'inbox';
               clearTodayOrder();
               clearTodayFilters();
+              clearProjectFilters();
+              clearProjectOrder();
               clearSelection();
               closeModal();
               closeDrawer();
@@ -4625,6 +4812,7 @@
       closeModal();
       closeDrawer();
       clearTodayOrder();
+      clearProjectOrder();
       clearSelection();
       render();
     });

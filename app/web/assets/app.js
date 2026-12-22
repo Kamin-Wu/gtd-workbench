@@ -4530,7 +4530,7 @@
     if (dragPayload) return false;
     if (document.querySelector('[data-popover]')) return false;
     var active = document.activeElement;
-    if (active && /^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return false;
+    if (active && (/^(INPUT|TEXTAREA)$/i.test(active.tagName) || active.isContentEditable)) return false;
     return true;
   }
 
@@ -4541,11 +4541,11 @@
     try {
       var info = await window.GTD_API.getRevision();
       var revision = info && info.revision ? info.revision : '';
-      if (!revision || revision === Store.revision) return;
+      if (revision === Store.revision) return;
       var snapshot = await window.GTD_API.getStateSnapshot();
       if (!canPullRemoteState()) return;
       if (Store.revision !== startRevision) return;
-      if (!snapshot.revision || snapshot.revision === Store.revision) return;
+      if (snapshot.revision === Store.revision) return;
       Store.data = snapshot.state;
       Store.revision = snapshot.revision || '';
       Store.ensureSettings();

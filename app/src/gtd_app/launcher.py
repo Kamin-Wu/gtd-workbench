@@ -152,6 +152,20 @@ def _already_running_window() -> None:
     _show_message(APP_TITLE, "GTD 工作台已在运行，请切换到已打开的窗口。")
 
 
+def _enable_webview_downloads(webview_module) -> None:
+    """Allow the anchor-download used by 数据管理 → 导出备份.
+
+    pywebview disables downloads by default. On Windows (WebView2) enabling this
+    opens a native save dialog whose initial directory is the system Downloads
+    folder; on macOS it opens NSSavePanel with the same default directory.
+    """
+    try:
+        webview_module.settings["ALLOW_DOWNLOADS"] = True
+    except Exception:
+        # Keep the app usable if a future pywebview changes this settings API.
+        pass
+
+
 def _has_webview2() -> bool:
     """Check the Edge WebView2 runtime on Windows.
 
@@ -319,6 +333,7 @@ def _run(args: argparse.Namespace, data_dir: Path) -> int:
     try:
         import webview
 
+        _enable_webview_downloads(webview)
         _runtime_log(data_dir, "opening native window")
         webview.create_window(
             APP_TITLE,

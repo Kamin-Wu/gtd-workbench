@@ -29,6 +29,14 @@ def test_smoke_failure_is_logged(tmp_path: Path, monkeypatch) -> None:
     assert (tmp_path / "smoke-test.log").read_text(encoding="utf-8").startswith("FAIL")
 
 
+def test_native_window_downloads_enabled() -> None:
+    class FakeWebView:
+        settings = {"ALLOW_DOWNLOADS": False}
+
+    launcher._enable_webview_downloads(FakeWebView)
+    assert FakeWebView.settings["ALLOW_DOWNLOADS"] is True
+
+
 def test_single_instance_lock_blocks_second_process(tmp_path: Path) -> None:
     import subprocess
     import sys

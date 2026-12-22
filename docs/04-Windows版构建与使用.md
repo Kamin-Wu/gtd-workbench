@@ -128,7 +128,7 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 
 - 原生窗口（WebView2）与浏览器降级模式
 - 中文/DPI 125% / 150% 显示
-- 备份导出下载、导入文件选择在 WebView2 中的行为
+- 备份导出保存对话框（默认下载目录）、导入文件选择在 WebView2 中的行为
 - SmartScreen 提示与无 admin 启动
 - 便携 `data/` 目录写入与迁移
 
@@ -139,7 +139,7 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - [ ] 有 WebView2 时打开原生窗口；移除/无运行时降级浏览器可用
 - [ ] 所有 macOS 功能可操作（按第 6 节）
 - [ ] 数据写入 `data/gtd.sqlite`，重启不丢
-- [ ] 备份导出/导入可用；mac ↔ Windows 数据可迁移
+- [ ] 备份导出可用：原生窗口弹出保存对话框，默认到系统下载目录；导入可用；mac ↔ Windows 数据可迁移
 - [ ] DPI 125%/150% 不模糊、不溢出
 - [ ] 单实例：重复双击不会启动第二个服务
 - [ ] 数据管理里开启开机自启动后，重新登录 Windows 会自动启动；关闭后不再启动
@@ -150,7 +150,7 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 
 - **WebView2 运行时**：极少数精简系统缺失，已用浏览器模式兜底；原生窗口依赖它。
 - **SmartScreen / 杀软**：未签名 PyInstaller exe 可能被提示或误报；后续可代码签名。
-- **备份下载**：WebView2 的下载行为需要实测；若不可用，改为 pywebview 原生文件对话框。
+- **备份下载**：已为原生窗口启用 pywebview `ALLOW_DOWNLOADS`；Windows WebView2 会弹出保存对话框，默认定位到系统下载目录。仍需真机验收；若 WebView2 仍无法保存，再改为原生文件对话框。
 - **CI 首次构建**：pywebview/pythonnet 的 PyInstaller 隐藏依赖需要在 Windows 首次构建时根据日志修正。
 - **无 Windows 构建环境时**：只能准备代码和 CI，无法在 macOS 上产出 exe。
 

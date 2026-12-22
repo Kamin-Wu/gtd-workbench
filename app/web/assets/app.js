@@ -349,6 +349,7 @@
       startInlineEdit(taskTitle, task.title, function (value) {
         task.title = value;
         Store.save();
+        freezeTodayOrder();
         render();
       });
       return;
@@ -549,6 +550,8 @@
     hideAssist: false,     // 四象限隐藏协助任务
     todaySort: 'priority', // 今日排序：priority | status | ddl | title | project | resp | quad | time
     todayDir: 'asc',       // 今日排序方向：asc | desc
+    todayOrderDate: null,  // 属性编辑后冻结当前日期列表顺序，避免行立即跳动
+    todayOrderIds: null,
     projectSort: 'default',// 项目任务排序：default | ddl | priority
     projectDdl: 'all',     // 项目 DDL 筛选：all | overdue | today | soon
     hintClosed: false
@@ -959,8 +962,40 @@
     });
   }
 
+  function clearTodayOrder() {
+    ui.todayOrderDate = null;
+    ui.todayOrderIds = null;
+  }
+
+  function freezeTodayOrder() {
+    if (currentRoute() !== 'today') return;
+    if (ui.todayOrderDate === ui.date && ui.todayOrderIds) return;
+    var ids = $$('#view tr[data-row-task]').map(function (row) {
+      return row.getAttribute('data-row-task');
+    }).filter(Boolean);
+    if (!ids.length) return;
+    ui.todayOrderDate = ui.date;
+    ui.todayOrderIds = ids;
+  }
+
+  function applyTodayOrder(entries, orderIds) {
+    var positions = {};
+    entries.forEach(function (entry, index) { positions[entry.task.id] = index; });
+    var rank = {};
+    (orderIds || []).forEach(function (id, index) { rank[id] = index; });
+    return entries.slice().sort(function (a, b) {
+      var ar = rank[a.task.id];
+      var br = rank[b.task.id];
+      if (ar != null && br != null) return ar - br;
+      if (ar != null) return -1;
+      if (br != null) return 1;
+      return positions[a.task.id] - positions[b.task.id];
+    });
+  }
+
   function setTodaySort(key) {
     if (!TODAY_SORT_DEFAULT_DIR[key]) return;
+    clearTodayOrder();
     if (ui.todaySort === key) {
       ui.todayDir = ui.todayDir === 'desc' ? 'asc' : 'desc';
     } else {
@@ -1091,7 +1126,11 @@
     var planned = entries.filter(function (e) { return e.item.source === 'pool_planned'; }).length;
     var unplanned = entries.filter(function (e) { return e.item.source === 'pool_unplanned'; }).length;
     var rate = total ? Math.round(done / total * 100) : 0;
+    if (ui.todayOrderDate && ui.todayOrderDate !== date) clearTodayOrder();
     var sorted = sortTodayEntries(entries);
+    if (ui.todayOrderDate === date && ui.todayOrderIds) {
+      sorted = applyTodayOrder(sorted, ui.todayOrderIds);
+    }
 
     var hint = (!ui.hintClosed && isToday) ? (
       '<div class="hint">' + icon('info') +
@@ -1193,7 +1232,7 @@
         ? '<button type="button" class="btn btn-icon" data-action="add-history-to-today" data-id="' + t.id + '" data-tip="加入今日工作台">' + icon('calendar-plus') + '</button>'
         : '') +
       '<button type="button" class="btn btn-icon" data-action="remove-from-day" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="' + removeTip + '">' + icon('x') + '</button>';
-    return '<tr class="' + (done ? 'row-done' : '') + '">' +
+    return '<tr class="' + (done ? 'row-done' : '') + '" data-row-task="' + esc(t.id) + '">' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) + taskDueBadge(t) +
@@ -2017,14 +2056,14 @@
 
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
-        '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。</p>' +
+        '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。修改任务属性时不会立即重排当前列表，点击表头、切换日期或重新进入页面后恢复排序。</p>' +
         '<p>项目页支持按 DDL 排序，并筛选「逾期 / 今天截止 / 3 天内」。</p>' +
         '<p>任务行和普通项目卡片会默认显示截止时间；没设置时显示「未设截止」。「独立任务」「周期性任务」两张特殊卡片不显示截止。</p>' +
       '</div>' +
 
       '<div class="card light"><h3>数据与备份</h3>' +
         '<p>数据保存在本机 SQLite：<code>~/Library/Application Support/GTD Workbench/gtd.sqlite</code>，修改自动保存。</p>' +
-        '<p>左下角「数据管理」可导出 JSON 备份、导入备份、清空数据或载入演示数据。建议定期导出备份。</p>' +
+        '<p>左下角「数据管理」可导出 JSON 备份、导入备份、清空数据或载入演示数据。建议定期导出备份；导出文件名形如 <code>gtd-backup-YYYY-MM-DD.json</code>，默认保存到系统「下载」目录，原生窗口会弹出保存对话框。</p>' +
         '<p>Windows 版可在「数据管理」里开启 / 关闭<b>开机自启动</b>：只写入当前用户的启动文件夹，不需要管理员权限，也不写注册表；移动便携目录后首次运行会自动更新启动路径。</p>' +
         '<p>首版不做 Excel / CSV 导入；可以从「数据管理」载入演示数据体验完整流程。</p>' +
       '</div>' +
@@ -2583,6 +2622,7 @@
       else setStatus(t, status);
     }
     Store.save();
+    freezeTodayOrder();
     setDrawerAutosaveState(opts.silent ? '已自动保存' : '已保存');
     var heading = $('#task-form .drawer-head h2');
     if (heading) heading.textContent = t.title;
@@ -3562,7 +3602,7 @@
         '<div class="data-row" id="autostart-row" style="display:none"><div><b>开机自启动（Windows）</b>' +
           '<span id="autostart-desc">检查中…</span></div>' +
           '<button type="button" class="btn btn-sm" id="autostart-btn" disabled>检查中…</button></div>' +
-        '<div class="data-row"><div><b>导出备份</b><span>下载完整 JSON 备份文件</span></div>' +
+        '<div class="data-row"><div><b>导出备份</b><span>下载完整 JSON 备份文件；默认保存到系统「下载」目录</span></div>' +
           '<button type="button" class="btn btn-sm" data-action="export-data">导出</button></div>' +
         '<div class="data-row"><div><b>导入备份</b><span>用 JSON 备份覆盖当前数据</span></div>' +
           '<button type="button" class="btn btn-sm" data-action="import-data">选择文件</button></div>' +
@@ -3585,6 +3625,7 @@
       ensureRecurringTasks();
       ui.date = todayStr();
       ui.projectId = 'inbox';
+      clearTodayOrder();
       clearSelection();
       ui.hideAssist = false;
       ui.hintClosed = false;
@@ -3611,7 +3652,7 @@
   async function exportData() {
     try {
       await window.GTD_API.exportState();
-      toast('备份已导出');
+      toast('已开始导出，请在保存窗口 / 下载目录确认位置');
     } catch (err) {
       toast('导出失败');
     }
@@ -3661,6 +3702,7 @@
       if (!num || num < 1) return;
       if (!logMinutes(taskId, date, num)) { toast('记录失败'); return; }
       Store.save();
+      freezeTodayOrder();
       closePopover();
       toast('已记录 ' + (minutesText(num) || num + 'm'));
       if (ui.drawerTask === taskId) refreshDrawer();
@@ -4053,6 +4095,7 @@
       case 'complete-task': {
         var t = Store.task(id);
         if (t) {
+          freezeTodayOrder();
           var next = completeTask(t);
           Store.save();
           toast(completionMessage(next));
@@ -4062,7 +4105,7 @@
       }
       case 'reopen-task': {
         var r = Store.task(id);
-        if (r) { setStatus(r, r.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); render(); }
+        if (r) { freezeTodayOrder(); setStatus(r, r.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); render(); }
         break;
       }
       case 'return-to-pool': {
@@ -4112,7 +4155,7 @@
       }
       case 'dismiss-hint': ui.hintClosed = true; render(); break;
       case 'sort-today': setTodaySort(el.getAttribute('data-sort')); render(); break;
-      case 'sort-ddl': ui.todaySort = 'ddl'; ui.todayDir = 'asc'; render(); break;
+      case 'sort-ddl': clearTodayOrder(); ui.todaySort = 'ddl'; ui.todayDir = 'asc'; render(); break;
       case 'open-ddl-list': openDdlList(); break;
       case 'reset-ddl-filter': ui.projectDdl = 'all'; ui.projectSort = 'default'; render(); break;
       case 'reset-demo': confirmReset(); break;
@@ -4156,6 +4199,7 @@
       case 'drawer-complete': {
         var d = Store.task(ui.drawerTask);
         if (d) {
+          freezeTodayOrder();
           var next = completeTask(d);
           Store.save();
           closeDrawer();
@@ -4166,12 +4210,12 @@
       }
       case 'drawer-close-task': {
         var c = Store.task(ui.drawerTask);
-        if (c) { setStatus(c, 'closed'); Store.save(); closeDrawer(); toast('任务已关闭'); render(); }
+        if (c) { freezeTodayOrder(); setStatus(c, 'closed'); Store.save(); closeDrawer(); toast('任务已关闭'); render(); }
         break;
       }
       case 'drawer-reopen': {
         var rp = Store.task(ui.drawerTask);
-        if (rp) { setStatus(rp, rp.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); refreshDrawer(); render(); }
+        if (rp) { freezeTodayOrder(); setStatus(rp, rp.actualStart ? 'doing' : 'todo'); Store.save(); toast('已重新打开'); refreshDrawer(); render(); }
         break;
       }
       case 'drawer-convert': convertTaskToProject(); break;
@@ -4182,6 +4226,7 @@
         var mins = Number(el.getAttribute('data-mins')) || 15;
         if (logMinutes(dl.id, logDate, mins)) {
           Store.save();
+          freezeTodayOrder();
           toast('已记录 ' + (minutesText(mins) || mins + 'm'));
           refreshDrawer();
           render();
@@ -4195,6 +4240,7 @@
   function onDocChange(e) {
     var el = e.target;
     if (el.matches('select[data-action="set-status"]')) {
+      freezeTodayOrder();
       var t = Store.task(el.getAttribute('data-id'));
       if (t) {
         var next = null;
@@ -4210,16 +4256,19 @@
       return;
     }
     if (el.matches('select[data-action="set-quad"]')) {
+      freezeTodayOrder();
       var tq = Store.task(el.getAttribute('data-id'));
       if (tq) { setQuadrant(tq, el.value); Store.save(); render(); }
       return;
     }
     if (el.matches('select[data-action="set-prio"]')) {
+      freezeTodayOrder();
       var tp = Store.task(el.getAttribute('data-id'));
       if (tp) { tp.priority = Number(el.value) || 3; Store.save(); render(); }
       return;
     }
     if (el.matches('select[data-action="set-resp"]')) {
+      freezeTodayOrder();
       var tr = Store.task(el.getAttribute('data-id'));
       if (tr) { tr.monkey = el.value; Store.save(); render(); }
       return;
@@ -4230,6 +4279,7 @@
       return;
     }
     if (el.id === 'today-sort') {
+      clearTodayOrder();
       if (TODAY_SORT_DEFAULT_DIR[el.value]) {
         ui.todaySort = el.value;
         ui.todayDir = TODAY_SORT_DEFAULT_DIR[el.value];
@@ -4354,6 +4404,7 @@
               ensureRecurringTasks();
               ui.date = todayStr();
               ui.projectId = 'inbox';
+              clearTodayOrder();
               clearSelection();
               closeModal();
               closeDrawer();
@@ -4375,6 +4426,7 @@
       closePopover();
       closeModal();
       closeDrawer();
+      clearTodayOrder();
       clearSelection();
       render();
     });

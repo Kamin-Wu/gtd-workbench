@@ -23,8 +23,8 @@ PyInstaller --onedir → 便携目录 → zip
 
 - Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-22 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`a933d6dd36d3cd54efe2073cba27fdea5e1e351c55a05a09c8889dad99b04c7e`
-- 当前 asset 由 commit `b63eed7` 构建（run [51028362909](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51028362909)），在上一版基础上增加今日列表稳定排序与原生窗口备份导出修复；上一版由 commit `317661b` 构建。
+- SHA256：`5ce0839c3909c08876bde579e7bee9318b2012a40e8d618c8a8b8db77897073b`
+- 当前 asset 由 commit `d20a0b9` 构建（run [51057224192](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51057224192)），在上一版基础上修复抽屉 / 弹窗滚动并增加今日表头筛选栏；上一版由 commit `b63eed7` 构建。
 
 ## 2. 交付形态
 
@@ -180,6 +180,15 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
 - 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。
+
+### 2026-12-22 修复抽屉滚动并增加今日表头筛选
+
+- 迭代内容：
+  - 抽屉 / 弹窗的 head/body/foot 实际包在 `<form>` 内；之前只给外层 `drawer`/`modal` 设置 flex 列布局，form 仍是普通块元素，导致 body 的 `flex:1` 失效、没有滚动条。本次给 `form` 包装层补上 flex 列布局
+  - 今日工作台表头下方增加筛选栏：项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时；工作项列不放筛选，放「清除筛选」入口
+- 构建：run [51057224192](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51057224192)（commit `d20a0b9`）成功：pytest 30 项通过、`--smoke-test` 通过（`OK port=51005`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,822,132 字节，SHA256 `5ce0839c3909c08876bde579e7bee9318b2012a40e8d618c8a8b8db77897073b`；已替换旧 asset 并更新 release notes
+- 仍需真机验收：抽屉 / 弹窗实际滚动、筛选栏布局、原生窗口、DPI、WebView2 降级、SmartScreen、保存对话框、开机自启动真机行为
 
 ### 2026-12-22 再次更新便携包（排序与备份导出修复）
 

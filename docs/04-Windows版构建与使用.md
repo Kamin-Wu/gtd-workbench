@@ -1,7 +1,7 @@
 # Windows 版构建与使用
 
 > 状态：Windows 适配代码与 GitHub Actions 构建流水线已就绪；需要在 Windows 环境实际构建、验收。
-> 最后更新：2026-12-15
+> 最后更新：2026-12-22
 
 ## 1. 选型
 
@@ -23,8 +23,8 @@ PyInstaller --onedir → 便携目录 → zip
 
 - Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-22 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`7b44808983aeb7d4e3e7d542e60e553c41336cc8f23cd0ac36cecff5bb0bfbff`
-- 当前 asset 由 commit `2e50025` 构建（run [50847248284](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50847248284)），包含收集默认属性、今日表头排序与 Windows 开机自启动；最初发布版本由 commit `1b6756f` 构建。
+- SHA256：`d1ed53f000f8d353104d9f32e95e76c5a5dddaed514f6463c7c134938f750f7e`
+- 当前 asset 由 commit `317661b` 构建（run [51023532586](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51023532586)），包含澄清加入今日、今日移出 / 历史承接、任务截图、详情自动保存与滚动修复；上一版由 commit `2e50025` 构建。
 
 ## 2. 交付形态
 
@@ -119,6 +119,9 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - 普通任务重复规则、周期任务工作池（模板 + 提前生成条数）
 - 日终复盘、历史回看、四象限、备份导出/导入
 - 本地 SQLite 自动保存、单实例
+- 任务 / 项目详情侧边栏、收集项编辑、周期模板编辑自动保存
+- 任务详情「进展 & 下一步」粘贴截图；历史日期未完成任务加入今日
+- 窗口 / 弹窗滚动锁定与内部滚动区隔离
 - Windows 开机自启动（数据管理里开启 / 关闭，写当前用户启动文件夹，不写注册表、不需要 admin）
 
 需要 Windows 实测确认的差异点：
@@ -177,6 +180,18 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
 - 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。
+
+### 2026-12-22 更新便携包（体验优化）
+
+- 迭代内容：
+  - 澄清为任务时可选择同时加入今日工作台
+  - 今日工作台任务可移出；历史日期未完成任务可单项或批量加入今日
+  - 任务详情支持直接粘贴图片（最多 9 张），可预览 / 移除，随本地 SQLite 与 JSON 备份保存
+  - 任务 / 项目详情、收集项编辑、周期模板编辑自动保存
+  - 修复抽屉 / 弹窗与主页面滚动条冲突，内部滚动区独立滚动
+- 构建：run [51023532586](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51023532586)（commit `317661b`）成功：pytest 通过、PyInstaller 打包、`--smoke-test` 自检通过（`OK port=60641`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,819,521 字节，SHA256 `d1ed53f000f8d353104d9f32e95e76c5a5dddaed514f6463c7c134938f750f7e`；已替换旧 asset 并更新 release notes
+- 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、开机自启动真机行为
 
 ### 2026-12-22 更新便携包（功能迭代）
 

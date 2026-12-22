@@ -142,6 +142,12 @@
   };
   // 收集 / 录入时的默认属性：不重要不紧急、优先级低。
   var DEFAULT_ENTRY_ATTRS = { importance: 'normal', urgency: 'normal', priority: 3 };
+  // 任务详情「进展 & 下一步」支持粘贴图片：限制数量与单张体积，避免状态快照过大。
+  var TASK_IMAGE_LIMIT = 9;
+  var TASK_IMAGE_MAX_EDGE = 1600;
+  var TASK_IMAGE_KEEP_BYTES = 400 * 1024;
+  var TASK_IMAGE_MAX_FILE_BYTES = 20 * 1024 * 1024;
+  var TASK_IMAGE_MAX_DATA_LENGTH = 6000000;
   var RESP_ORDER = ['mine', 'assist', 'assist_blocked'];
   var QUAD_ORDER = ['q1', 'q2', 'q3', 'q4'];
   var TODAY_STATUS_ORDER = { blocked: 0, doing: 1, todo: 2, followup: 3, done: 4, closed: 5 };
@@ -428,6 +434,7 @@
       if (!this.project(this.data.settings.quick.projectId)) this.data.settings.quick.projectId = 'inbox';
       this.data.tasks.forEach(function (t) {
         if (!t.recurrence) t.recurrence = 'none';
+        if (!Array.isArray(t.images)) t.images = [];
       });
       if (!this.project(RECURRING_PROJECT_ID)) {
         var inboxIndex = -1;
@@ -693,20 +700,146 @@
   var modalRoot = document.getElementById('modal-root');
   var drawerRoot = document.getElementById('drawer-root');
   var toastRoot = document.getElementById('toast-root');
+  var drawerAutosaveTimer = null;
+  var drawerAutosaveFlush = null;
+  var drawerAutosaveDirty = false;
 
+  function setDrawerAutosaveState(text) {
+    var el = $('#drawer-autosave-state');
+    if (el) el.textContent = text;
+  }
+
+  function markDrawerAutosave(flush) {
+    drawerAutosaveFlush = flush;
+    drawerAutosaveDirty = true;
+    setDrawerAutosaveState('正在保存…');
+    clearTimeout(drawerAutosaveTimer);
+    drawerAutosaveTimer = setTimeout(flushDrawerAutosave, 400);
+  }
+
+  function flushDrawerAutosave() {
+    if (drawerAutosaveTimer) {
+      clearTimeout(drawerAutosaveTimer);
+      drawerAutosaveTimer = null;
+    }
+    if (!drawerAutosaveFlush || !drawerAutosaveDirty) return true;
+    var flush = drawerAutosaveFlush;
+    drawerAutosaveDirty = false;
+    var ok = flush();
+    if (ok === false) drawerAutosaveDirty = true;
+    return ok !== false;
+  }
+
+  function resetDrawerAutosave() {
+    if (drawerAutosaveTimer) {
+      clearTimeout(drawerAutosaveTimer);
+      drawerAutosaveTimer = null;
+    }
+    drawerAutosaveFlush = null;
+    drawerAutosaveDirty = false;
+  }
+
+  function bindDrawerAutosave(form, saveFn) {
+    function queue() {
+      markDrawerAutosave(function () { return saveFn({ silent: true }); });
+    }
+    form.addEventListener('input', queue);
+    form.addEventListener('change', queue);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      markDrawerAutosave(function () { return saveFn({ silent: true }); });
+      flushDrawerAutosave();
+    });
+  }
+
+  var modalAutosaveTimer = null;
+  var modalAutosaveFlush = null;
+  var modalAutosaveDirty = false;
+  var modalCloseHook = null;
+
+  function setModalAutosaveState(text) {
+    var el = $('#modal-autosave-state');
+    if (el) el.textContent = text;
+  }
+
+  function markModalAutosave(flush) {
+    modalAutosaveFlush = flush;
+    modalAutosaveDirty = true;
+    setModalAutosaveState('正在保存…');
+    clearTimeout(modalAutosaveTimer);
+    modalAutosaveTimer = setTimeout(flushModalAutosave, 400);
+  }
+
+  function flushModalAutosave() {
+    if (modalAutosaveTimer) {
+      clearTimeout(modalAutosaveTimer);
+      modalAutosaveTimer = null;
+    }
+    if (!modalAutosaveFlush || !modalAutosaveDirty) return true;
+    var flush = modalAutosaveFlush;
+    modalAutosaveDirty = false;
+    var ok = flush();
+    if (ok === false) modalAutosaveDirty = true;
+    return ok !== false;
+  }
+
+  function resetModalAutosave() {
+    if (modalAutosaveTimer) {
+      clearTimeout(modalAutosaveTimer);
+      modalAutosaveTimer = null;
+    }
+    modalAutosaveFlush = null;
+    modalAutosaveDirty = false;
+  }
+
+  function bindModalAutosave(form, saveFn) {
+    function queue() {
+      markModalAutosave(function () { return saveFn({ silent: true }); });
+    }
+    form.addEventListener('input', queue);
+    form.addEventListener('change', queue);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      markModalAutosave(function () { return saveFn({ silent: true }); });
+      flushModalAutosave();
+    });
+  }
+
+  function syncOverlayScrollLock() {
+    var open = !!(document.querySelector('#drawer-root .drawer') || document.querySelector('#modal-root .modal'));
+    document.documentElement.classList.toggle('overlay-open', open);
+    document.body.classList.toggle('overlay-open', open);
+  }
   function openModal(html, opts) {
     opts = opts || {};
     closeModal();
     modalRoot.innerHTML = '<div class="modal-overlay" id="modal-overlay"><div class="modal' +
       (opts.size === 'lg' ? ' modal-lg' : '') + '">' + html + '</div></div>';
+    modalCloseHook = opts.onClose || null;
+    syncOverlayScrollLock();
     var overlay = $('#modal-overlay');
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay) closeModal();
     });
     if (opts.onMount) opts.onMount(modalRoot);
   }
-  function closeModal() { modalRoot.innerHTML = ''; }
-  function closeDrawer() { drawerRoot.innerHTML = ''; ui.drawerTask = null; ui.drawerProject = null; }
+  function closeModal() {
+    var saved = flushModalAutosave();
+    var hook = modalCloseHook;
+    modalCloseHook = null;
+    resetModalAutosave();
+    modalRoot.innerHTML = '';
+    syncOverlayScrollLock();
+    if (hook && saved) hook();
+  }
+  function closeDrawer() {
+    flushDrawerAutosave();
+    resetDrawerAutosave();
+    drawerRoot.innerHTML = '';
+    ui.drawerTask = null;
+    ui.drawerProject = null;
+    syncOverlayScrollLock();
+  }
   function closePopover() { $$('[data-popover]').forEach(function (el) { el.remove(); }); }
 
   function toast(msg) {
@@ -923,6 +1056,24 @@
     );
   }
 
+  function historyAddBar(entries, isToday) {
+    if (isToday || ui.date >= todayStr()) return '';
+    var unfinished = entries.filter(function (e) { return !isDone(e.task); });
+    if (!unfinished.length) return '';
+    var addable = unfinished.filter(function (e) { return !inToday(e.task.id); });
+    if (!addable.length) return '';
+    var detail = addable.length === unfinished.length
+      ? '可以把它们加入今日工作台继续处理。'
+      : '其中 ' + addable.length + ' 项可以加入今日工作台。';
+    return '<div class="plan-bar">' +
+      '<span class="pb-ico">' + icon('calendar-plus') + '</span>' +
+      '<div class="pb-body"><b>这一天还有 ' + unfinished.length + ' 项未完成</b><span>' + detail + '</span></div>' +
+      '<button type="button" class="btn btn-sm" data-action="add-history-unfinished" data-date="' + esc(ui.date) + '">' +
+        icon('calendar-plus') + ' ' + (addable.length > 1 ? '全部加入今日' : '加入今日') +
+      '</button>' +
+    '</div>';
+  }
+
   function viewToday() {
     var date = ui.date;
     var isToday = date === todayStr();
@@ -969,6 +1120,7 @@
       '</div>' +
       dayChips() +
       planBar() +
+      historyAddBar(entries, isToday) +
       '<div class="stats">' +
         '<div class="stat"><div class="stat-label">' + icon('list') + (isToday ? '今日计划' : '当日计划') + '</div>' +
           '<div class="stat-value">' + total + '<small>项</small></div>' +
@@ -1020,8 +1172,9 @@
     return '<div class="returned-note">' + icon('corner-down-left') +
       '<b>已离开当日计划 ' + list.length + ' 项</b>' +
       list.map(function (e) {
+        var label = e.item.disposition === 'carried' ? '已顺延' : e.item.disposition === 'removed' ? '已移出' : '已回归工作池';
         return '<span class="rn-item">' + esc(e.task.title) +
-          '<em>' + (e.item.disposition === 'carried' ? '已顺延' : '已回归工作池') + '</em></span>';
+          '<em>' + label + '</em></span>';
       }).join('') +
     '</div>';
   }
@@ -1029,20 +1182,23 @@
   function todayRow(entry) {
     var t = entry.task;
     var done = isDone(t);
-    var actions;
-    if (done) {
-      actions = '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>';
-    } else {
-      actions = '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>' +
-        '<button type="button" class="btn btn-icon" data-action="return-to-pool" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="未完成，回归工作池">' + icon('corner-down-left') + '</button>';
-    }
+    var historyTask = !done && ui.date < todayStr();
+    var alreadyToday = historyTask && inToday(t.id);
+    var removeTip = done ? '移出今日工作台' : '移出今日工作台（未完成，回归工作池）';
+    var actions = (done
+      ? '<button type="button" class="btn btn-icon" data-action="reopen-task" data-id="' + t.id + '" data-tip="重新打开">' + icon('rotate') + '</button>'
+      : '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>') +
+      '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>' +
+      (historyTask && !alreadyToday
+        ? '<button type="button" class="btn btn-icon" data-action="add-history-to-today" data-id="' + t.id + '" data-tip="加入今日工作台">' + icon('calendar-plus') + '</button>'
+        : '') +
+      '<button type="button" class="btn btn-icon" data-action="remove-from-day" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="' + removeTip + '">' + icon('x') + '</button>';
     return '<tr class="' + (done ? 'row-done' : '') + '">' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) + taskDueBadge(t) +
           (entry.item.carried ? '<span class="badge badge-soft">顺延</span>' : '') +
+          (alreadyToday ? '<span class="badge badge-pool">已在今日</span>' : '') +
           (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') +
         '</div></div></td>' +
       '<td>' + projectLink(entry.project) + '</td>' +
@@ -1310,7 +1466,7 @@
     };
     var html = '<form id="recurring-template-form" autocomplete="off">' +
       '<div class="modal-head"><div style="flex:1"><h2>' + (editing ? '编辑周期模板' : '新建周期模板') + '</h2>' +
-        '<p>每天自动生成任务，任务名为「名称 · 日期」，可提前生成多条。</p></div>' +
+        '<p>每天自动生成任务，任务名为「名称 · 日期」，可提前生成多条；修改不会改写已生成的任务。</p></div>' +
         '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
       '<div class="modal-body">' +
         '<div class="field"><label class="lbl" for="rt-title">模板名称</label>' +
@@ -1343,43 +1499,73 @@
         '</div>' +
         '<label class="check-line"><input type="checkbox" name="active"' + (tpl.active ? ' checked' : '') + '> 启用自动生成</label>' +
       '</div>' +
-      '<div class="modal-foot"><span class="muted">修改模板不会改写已生成的任务</span><span class="spacer"></span>' +
-        '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
-        '<button type="submit" class="btn btn-primary">' + (editing ? '保存模板' : '创建并生成') + '</button></div>' +
+      '<div class="modal-foot">' +
+        (editing
+          ? '<span class="muted" id="modal-autosave-state">修改后自动保存</span><span class="spacer"></span>' +
+            '<button type="button" class="btn" data-action="close-modal">关闭</button>'
+          : '<span class="muted">修改模板不会改写已生成的任务</span><span class="spacer"></span>' +
+            '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
+            '<button type="submit" class="btn btn-primary">创建并生成</button>') +
+      '</div>' +
     '</form>';
 
     openModal(html, {
+      onClose: editing ? function () {
+        if (ensureRecurringTasks()) render();
+      } : null,
       onMount: function (root) {
         var form = $('#recurring-template-form', root);
-        form.addEventListener('submit', function (e) {
-          e.preventDefault();
-          var fd = new FormData(form);
-          var title = String(fd.get('title') || '').trim();
-          if (!title) { toast('模板名称不能为空'); return; }
-          var quad = fd.get('quad') || 'q2';
-          var advance = Math.max(1, Math.min(31, Number(fd.get('advanceCount')) || 1));
-          var target = editing;
-          if (!target) {
-            target = { id: uid('rt'), createdAt: todayStr() };
+        if (editing) {
+          bindModalAutosave(form, function (opts) { return saveRecurringTemplateForm(editing, form, opts); });
+        } else {
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var target = { id: uid('rt'), createdAt: todayStr() };
+            if (!applyRecurringTemplateForm(target, form)) {
+              toast('模板名称不能为空');
+              return;
+            }
             Store.data.recurringTemplates.push(target);
-          }
-          target.title = title;
-          target.notes = String(fd.get('notes') || '').trim();
-          target.importance = (quad === 'q1' || quad === 'q2') ? 'important' : 'normal';
-          target.urgency = (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal';
-          target.priority = Number(fd.get('priority')) || 3;
-          target.monkey = fd.get('monkey') || 'mine';
-          target.advanceCount = advance;
-          target.active = !!fd.get('active');
-          var added = ensureRecurringTasks();
-          Store.save();
-          closeModal();
-          render();
-          toast(editing ? '模板已保存' : ('模板已创建，生成 ' + added + ' 条任务'));
-        });
+            var added = ensureRecurringTasks();
+            Store.save();
+            closeModal();
+            render();
+            toast('模板已创建，生成 ' + added + ' 条任务');
+          });
+        }
         setTimeout(function () { $('#rt-title', root).focus(); }, 30);
       }
     });
+  }
+
+  function applyRecurringTemplateForm(target, form) {
+    var fd = new FormData(form);
+    var title = String(fd.get('title') || '').trim();
+    if (!title) return false;
+    var quad = fd.get('quad') || 'q2';
+    target.title = title;
+    target.notes = String(fd.get('notes') || '').trim();
+    target.importance = (quad === 'q1' || quad === 'q2') ? 'important' : 'normal';
+    target.urgency = (quad === 'q1' || quad === 'q3') ? 'urgent' : 'normal';
+    target.priority = Number(fd.get('priority')) || 3;
+    target.monkey = fd.get('monkey') || 'mine';
+    target.advanceCount = Math.max(1, Math.min(31, Number(fd.get('advanceCount')) || 1));
+    target.active = !!fd.get('active');
+    return true;
+  }
+
+  function saveRecurringTemplateForm(tpl, form, opts) {
+    opts = opts || {};
+    if (!applyRecurringTemplateForm(tpl, form)) {
+      setModalAutosaveState('名称不能为空');
+      if (!opts.silent) toast('模板名称不能为空');
+      return false;
+    }
+    Store.save();
+    setModalAutosaveState(opts.silent ? '已自动保存' : '已保存');
+    if (!opts.silent) toast('模板已保存');
+    render();
+    return true;
   }
 
   function toggleRecurringTemplate(id) {
@@ -1481,7 +1667,9 @@
   }
 
   function inToday(taskId) {
-    return Store.tasksOfDay(todayStr()).some(function (e) { return e.task.id === taskId; });
+    return Store.tasksOfDay(todayStr()).some(function (e) {
+      return e.task.id === taskId && !e.item.removed;
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -1543,7 +1731,9 @@
    * 页面：四象限
    * ------------------------------------------------------------------ */
   function viewMatrix() {
-    var todayIds = Store.tasksOfDay(todayStr()).map(function (e) { return e.task.id; });
+    var todayIds = Store.tasksOfDay(todayStr())
+      .filter(function (e) { return !e.item.removed; })
+      .map(function (e) { return e.task.id; });
     var tasks = Store.data.tasks.filter(isActive);
     if (ui.hideAssist) tasks = tasks.filter(function (t) { return t.monkey === 'mine'; });
     var groups = { q1: [], q2: [], q3: [], q4: [] };
@@ -1624,7 +1814,7 @@
     var srcCounts = { planned: 0, unplanned: 0, adhoc: 0, returned: 0, carried: 0 };
     days7.forEach(function (d) {
       Store.tasksOfDay(d).forEach(function (e) {
-        if (e.item.removed) {
+        if (e.item.removed && e.item.disposition !== 'removed') {
           srcCounts.returned += 1;
           if (e.item.disposition === 'carried') srcCounts.carried += 1;
         }
@@ -1766,11 +1956,14 @@
 
       '<div class="card"><h2 style="margin-top:0">快速开始</h2><ol class="guide-list">' +
         '<li><b>收集：</b>按 <code>N</code>、点侧边栏「收集一条」或右下角悬浮按钮，把临时想到的事丢进工作收集箱，不用马上决定归属。</li>' +
-        '<li><b>澄清：</b>固定时间处理收集箱——2 分钟能做完就直接做；否则「澄清为任务」（选项目、四象限、优先级、责任）或「转为项目」。</li>' +
+        '<li><b>澄清：</b>固定时间处理收集箱——2 分钟能做完就直接做；否则「澄清为任务」（选项目、四象限、优先级、责任，可同时加入今日工作台）或「转为项目」。</li>' +
         '<li><b>默认属性：</b>收集与新建任务默认「不重要 · 不紧急」、优先级「低」；快速录入栏仍沿用上一条属性，回车连续录入。</li>' +
         '<li><b>拆解：</b>在项目页点「+ 行动项」或使用快速录入栏，把项目拆成下一步行动；简单任务放「独立任务」空项目。</li>' +
         '<li><b>计划：</b>早上从项目里挑今天要做的加入今日；点「完成计划，开始工作」进入执行模式。</li>' +
-        '<li><b>执行：</b>改状态、记耗时、临时插入；做不完点「未完成，回归工作池」或日终复盘结转。</li>' +
+        '<li><b>执行：</b>改状态、记耗时、临时插入；任务可随时点行尾 × 移出今日工作台（未完成项回归工作池），也可日终复盘结转。</li>' +
+        '<li><b>图片：</b>任务详情「进展 & 下一步」可直接粘贴截图（最多 9 张），点击缩略图看大图，右上角 × 移除；图片随本地数据保存。</li>' +
+        '<li><b>历史日期：</b>切换到过去的日期后，未完成任务可在行尾点「加入今日」，也可以点顶部「全部加入今日」。</li>' +
+        '<li><b>自动保存：</b>任务 / 项目详情侧边栏、收集项和周期模板编辑的修改会自动保存，直接关闭即可。</li>' +
         '<li><b>复盘：</b>看近 7 天完成、来源构成、项目耗时、阻塞 / 跟进 / 协助任务。</li>' +
       '</ol></div>' +
 
@@ -1881,7 +2074,8 @@
     return true;
   }
 
-  // 未完成，回归工作池：保留当日记录（复盘可追溯），但不再出现在当日计划
+  // 移出当日计划：保留当日记录（复盘可追溯），但不再出现在当日计划。
+  // 未完成项回归工作池（returned / carried），已完成项仅移出（removed）。
   function returnToPool(taskId, date, disposition) {
     var item = dayItem(taskId, date);
     if (!item) return false;
@@ -1912,6 +2106,7 @@
       projectId: opts.projectId || q.projectId,
       title: opts.title,
       notes: opts.notes || '',
+      images: [],
       importance: opts.importance || q.importance,
       urgency: opts.urgency || q.urgency,
       priority: Number(opts.priority) || q.priority || 3,
@@ -1962,6 +2157,7 @@
       projectId: task.projectId,
       title: task.title,
       notes: task.notes || '',
+      images: [],
       importance: task.importance,
       urgency: task.urgency,
       priority: task.priority,
@@ -2052,9 +2248,179 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * 任务图片：进展 & 下一步
+   * ------------------------------------------------------------------ */
+  function clipboardImageFiles(e) {
+    var data = e.clipboardData || window.clipboardData;
+    if (!data) return [];
+    var files = [];
+    if (data.items) {
+      for (var i = 0; i < data.items.length; i += 1) {
+        var item = data.items[i];
+        if (item.kind === 'file') {
+          var file = item.getAsFile();
+          if (file && /^image\//i.test(file.type || item.type || '')) files.push(file);
+        }
+      }
+    }
+    if (!files.length && data.files) {
+      for (var j = 0; j < data.files.length; j += 1) {
+        if (/^image\//i.test(data.files[j].type || '')) files.push(data.files[j]);
+      }
+    }
+    return files;
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(reader.error || new Error('read failed')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadImageElement(src) {
+    return new Promise(function (resolve, reject) {
+      var image = new Image();
+      image.onload = function () { resolve(image); };
+      image.onerror = function () { reject(new Error('image decode failed')); };
+      image.src = src;
+    });
+  }
+
+  function newTaskImageRecord(dataUrl, file) {
+    return {
+      id: uid('img'),
+      name: (file && file.name) || '粘贴图片',
+      dataUrl: dataUrl,
+      createdAt: nowStamp()
+    };
+  }
+
+  function imageFileToRecord(file) {
+    if (!file || String(file.type || '').indexOf('image/') !== 0) {
+      return Promise.reject(new Error('not an image'));
+    }
+    if (file.size > TASK_IMAGE_MAX_FILE_BYTES) {
+      return Promise.reject(new Error('image too large'));
+    }
+    return readFileAsDataUrl(file).then(function (dataUrl) {
+      return loadImageElement(dataUrl).then(function (image) {
+        var width = image.naturalWidth || image.width;
+        var height = image.naturalHeight || image.height;
+        if (!width || !height) throw new Error('invalid image');
+        var maxEdge = Math.max(width, height);
+        var mime = String(file.type || '').toLowerCase();
+        var keepOriginal = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'].indexOf(mime) !== -1;
+        if (keepOriginal && file.size <= TASK_IMAGE_KEEP_BYTES && maxEdge <= TASK_IMAGE_MAX_EDGE && dataUrl.length <= TASK_IMAGE_MAX_DATA_LENGTH) {
+          return newTaskImageRecord(dataUrl, file);
+        }
+        var scale = Math.min(1, TASK_IMAGE_MAX_EDGE / maxEdge);
+        var targetWidth = Math.max(1, Math.round(width * scale));
+        var targetHeight = Math.max(1, Math.round(height * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('canvas unavailable');
+        ctx.clearRect(0, 0, targetWidth, targetHeight);
+        ctx.drawImage(image, 0, 0, targetWidth, targetHeight);
+        var out = canvas.toDataURL('image/webp', 0.9);
+        if (out.indexOf('data:image/webp') !== 0) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(image, 0, 0, targetWidth, targetHeight);
+          out = canvas.toDataURL('image/jpeg', 0.9);
+        }
+        if (out.length > TASK_IMAGE_MAX_DATA_LENGTH) throw new Error('image too large');
+        return newTaskImageRecord(out, file);
+      });
+    });
+  }
+
+  function taskImagesHtml(taskId, images) {
+    return (images || []).map(function (image) {
+      return '<div class="note-image">' +
+        '<img src="' + esc(image.dataUrl) + '" alt="' + esc(image.name || '任务图片') + '" data-action="preview-task-image" data-task="' + esc(taskId) + '" data-image="' + esc(image.id) + '" data-tip="点击查看大图">' +
+        '<button type="button" class="note-image-remove" data-action="remove-task-image" data-task="' + esc(taskId) + '" data-image="' + esc(image.id) + '" data-tip="移除图片" aria-label="移除图片">' + icon('x') + '</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderTaskImages(taskId) {
+    var host = $('#dt-images');
+    if (!host) return;
+    var task = Store.task(taskId);
+    host.innerHTML = taskImagesHtml(taskId, task && task.images);
+  }
+
+  function addTaskImageFiles(taskId, files) {
+    var task = Store.task(taskId);
+    if (!task || !files || !files.length) return;
+    task.images = Array.isArray(task.images) ? task.images : [];
+    var room = TASK_IMAGE_LIMIT - task.images.length;
+    if (room <= 0) {
+      toast('每个任务最多保存 ' + TASK_IMAGE_LIMIT + ' 张图片');
+      return;
+    }
+    var accepted = files.slice(0, room);
+    var skippedForLimit = files.length - accepted.length;
+    Promise.all(accepted.map(function (file) {
+      return imageFileToRecord(file).then(function (record) { return record; }, function () { return null; });
+    })).then(function (results) {
+      var records = results.filter(Boolean);
+      if (!records.length) {
+        toast('图片无法识别或过大，未添加');
+        return;
+      }
+      var current = Store.task(taskId);
+      if (!current) return;
+      current.images = Array.isArray(current.images) ? current.images : [];
+      var roomNow = Math.max(0, TASK_IMAGE_LIMIT - current.images.length);
+      var added = records.slice(0, roomNow);
+      if (!added.length) {
+        toast('每个任务最多保存 ' + TASK_IMAGE_LIMIT + ' 张图片');
+        return;
+      }
+      current.images = current.images.concat(added);
+      Store.save();
+      if (ui.drawerTask === taskId) renderTaskImages(taskId);
+      var message = '已添加 ' + added.length + ' 张图片';
+      if (skippedForLimit || added.length < records.length) message += '（每个任务最多 ' + TASK_IMAGE_LIMIT + ' 张）';
+      else if (records.length < accepted.length) message += '，部分图片未能读取';
+      toast(message);
+    });
+  }
+
+  function removeTaskImage(taskId, imageId) {
+    var task = Store.task(taskId);
+    if (!task || !Array.isArray(task.images)) return;
+    var before = task.images.length;
+    task.images = task.images.filter(function (image) { return image.id !== imageId; });
+    if (task.images.length === before) return;
+    Store.save();
+    if (ui.drawerTask === taskId) renderTaskImages(taskId);
+    toast('已移除图片');
+  }
+
+  function openImagePreview(image) {
+    if (!image || !image.dataUrl) return;
+    openModal(
+      '<div class="modal-head"><div style="flex:1"><h2>图片预览</h2>' +
+        '<p>' + esc(image.name || '任务图片') + '</p></div>' +
+        '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
+      '<div class="modal-body image-preview-body"><img src="' + esc(image.dataUrl) + '" alt="' + esc(image.name || '任务图片') + '"></div>',
+      { size: 'lg' }
+    );
+  }
+
+  /* ------------------------------------------------------------------ *
    * 抽屉：任务
    * ------------------------------------------------------------------ */
   function openTaskDrawer(id) {
+    flushDrawerAutosave();
+    resetDrawerAutosave();
     var t = Store.task(id);
     if (!t) return;
     ui.drawerTask = id;
@@ -2082,7 +2448,7 @@
       '<aside class="drawer" role="dialog" aria-modal="true" aria-label="任务详情">' +
         '<form id="task-form" autocomplete="off">' +
           '<div class="drawer-head">' +
-            '<div class="dh-body"><div class="dh-eyebrow">行动项 · ' + esc(project.title) + '</div>' +
+            '<div class="dh-body"><div class="dh-eyebrow">行动项 · ' + esc(project.title) + ' · <span class="autosave-state" id="drawer-autosave-state">修改后自动保存</span></div>' +
               '<h2>' + esc(t.title) + '</h2></div>' +
             '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
           '</div>' +
@@ -2092,7 +2458,9 @@
             '<div class="field"><label class="lbl" for="dt-project">所属项目</label>' +
               '<select class="select" id="dt-project" name="projectId">' + projectOptions(t.projectId) + '</select></div>' +
             '<div class="field"><label class="lbl" for="dt-notes">进展 & 下一步</label>' +
-              '<textarea class="textarea" id="dt-notes" name="notes" style="min-height:110px">' + esc(t.notes) + '</textarea></div>' +
+              '<textarea class="textarea" id="dt-notes" name="notes" style="min-height:110px">' + esc(t.notes) + '</textarea>' +
+              '<div class="note-images" id="dt-images">' + taskImagesHtml(t.id, t.images) + '</div>' +
+              '<p class="hintline">支持直接粘贴截图（Ctrl / ⌘ + V），最多 ' + TASK_IMAGE_LIMIT + ' 张。</p></div>' +
             '<div class="field-row">' +
               '<div class="field"><label class="lbl" for="dt-quad">四象限</label>' +
                 '<select class="select" id="dt-quad" name="quad">' +
@@ -2147,21 +2515,18 @@
             '<button type="button" class="btn btn-ghost" data-action="drawer-convert">转为项目</button>' +
             '<span class="spacer"></span>' +
             (activeInDay
-              ? '<button type="button" class="btn" data-action="drawer-return">未完成，回归工作池</button>'
+              ? '<button type="button" class="btn" data-action="drawer-remove" data-tip="未完成项会回归工作池">移出今日工作台</button>'
               : '<button type="button" class="btn" data-action="drawer-add-day">加入 ' + fmtShort(ui.date) + '</button>') +
             (!isDone(t) ? '<button type="button" class="btn" data-action="drawer-complete">' + icon('check') + ' 完成</button>' : '') +
-            '<button type="submit" class="btn btn-primary">保存</button>' +
+            '<button type="button" class="btn" data-action="close-drawer">关闭</button>' +
           '</div>' +
         '</form>' +
       '</aside>';
 
     drawerRoot.innerHTML = html;
+    syncOverlayScrollLock();
     var form = $('#task-form');
     if (form) {
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        saveTaskForm(form);
-      });
       form.addEventListener('change', function (e) {
         if (e.target.name === 'monkey') {
           var desc = $('#resp-desc');
@@ -2169,17 +2534,32 @@
           if (desc && checked) desc.textContent = RESP_INFO[checked.value].desc;
         }
       });
+      bindDrawerAutosave(form, function (opts) { return saveTaskForm(form, opts); });
+      var notesInput = $('#dt-notes', form);
+      if (notesInput) {
+        notesInput.addEventListener('paste', function (e) {
+          var files = clipboardImageFiles(e);
+          if (!files.length) return;
+          e.preventDefault();
+          addTaskImageFiles(t.id, files);
+        });
+      }
     }
   }
 
   function refreshDrawer() { if (ui.drawerTask) openTaskDrawer(ui.drawerTask); }
 
-  function saveTaskForm(form) {
+  function saveTaskForm(form, opts) {
+    opts = opts || {};
     var t = Store.task(ui.drawerTask);
-    if (!t) return;
+    if (!t) return false;
     var fd = new FormData(form);
     var title = String(fd.get('title') || '').trim();
-    if (!title) { toast('工作项不能为空'); return; }
+    if (!title) {
+      setDrawerAutosaveState('名称不能为空');
+      if (!opts.silent) toast('工作项不能为空');
+      return false;
+    }
     var projectId = fd.get('projectId') || 'inbox';
     if (!Store.project(projectId)) projectId = 'inbox';
     t.title = title;
@@ -2203,15 +2583,20 @@
       else setStatus(t, status);
     }
     Store.save();
-    closeDrawer();
-    toast('已保存');
+    setDrawerAutosaveState(opts.silent ? '已自动保存' : '已保存');
+    var heading = $('#task-form .drawer-head h2');
+    if (heading) heading.textContent = t.title;
+    if (!opts.silent) toast('已保存');
     render();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
    * 抽屉：项目
    * ------------------------------------------------------------------ */
   function openProjectDrawer(id) {
+    flushDrawerAutosave();
+    resetDrawerAutosave();
     var p = Store.project(id);
     if (!p) return;
     ui.drawerProject = id;
@@ -2221,7 +2606,7 @@
       '<aside class="drawer" role="dialog" aria-modal="true" aria-label="项目详情">' +
         '<form id="project-form" autocomplete="off">' +
           '<div class="drawer-head">' +
-            '<div class="dh-body"><div class="dh-eyebrow">' + (p.inbox ? '空项目' : '项目') + ' · 创建于 ' + p.createdAt + '</div>' +
+            '<div class="dh-body"><div class="dh-eyebrow">' + (p.inbox ? '空项目' : '项目') + ' · 创建于 ' + p.createdAt + ' · <span class="autosave-state" id="drawer-autosave-state">修改后自动保存</span></div>' +
               '<h2>' + esc(p.title) + '</h2></div>' +
             '<button type="button" class="btn btn-icon btn-ghost" data-action="close-drawer" aria-label="关闭" data-tip="关闭">' + icon('x') + '</button>' +
           '</div>' +
@@ -2248,30 +2633,41 @@
             '</div>' +
           '</div>' +
           '<div class="drawer-foot"><span class="spacer"></span>' +
-            '<button type="button" class="btn btn-ghost" data-action="close-drawer">取消</button>' +
-            '<button type="submit" class="btn btn-primary">保存</button>' +
+            '<button type="button" class="btn" data-action="close-drawer">关闭</button>' +
           '</div>' +
         '</form>' +
       '</aside>';
     drawerRoot.innerHTML = html;
+    syncOverlayScrollLock();
     var form = $('#project-form');
     if (form) {
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var fd = new FormData(form);
-        var title = String(fd.get('title') || '').trim();
-        if (!title) { toast('项目名称不能为空'); return; }
-        p.title = title;
-        p.notes = String(fd.get('notes') || '').trim();
-        if (!p.inbox) p.status = fd.get('status') || p.status;
-        p.plannedStart = fd.get('plannedStart') || '';
-        p.plannedEnd = fd.get('plannedEnd') || '';
-        Store.save();
-        closeDrawer();
-        toast('项目已保存');
-        render();
-      });
+      bindDrawerAutosave(form, function (opts) { return saveProjectForm(form, opts); });
     }
+  }
+
+  function saveProjectForm(form, opts) {
+    opts = opts || {};
+    var p = Store.project(ui.drawerProject);
+    if (!p) return false;
+    var fd = new FormData(form);
+    var title = String(fd.get('title') || '').trim();
+    if (!title) {
+      setDrawerAutosaveState('名称不能为空');
+      if (!opts.silent) toast('项目名称不能为空');
+      return false;
+    }
+    p.title = title;
+    p.notes = String(fd.get('notes') || '').trim();
+    if (!p.inbox) p.status = fd.get('status') || p.status;
+    p.plannedStart = fd.get('plannedStart') || '';
+    p.plannedEnd = fd.get('plannedEnd') || '';
+    Store.save();
+    setDrawerAutosaveState(opts.silent ? '已自动保存' : '已保存');
+    var heading = $('#project-form .drawer-head h2');
+    if (heading) heading.textContent = p.title;
+    if (!opts.silent) toast('项目已保存');
+    render();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
@@ -2497,6 +2893,10 @@
           '<input class="input" id="ci-title" name="title" value="' + esc(item.title) + '" required></div>' +
         '<div class="field"><label class="lbl" for="ci-notes">进展 & 下一步</label>' +
           '<textarea class="textarea" id="ci-notes" name="notes" style="min-height:90px">' + esc(item.notes) + '</textarea></div>' +
+        '<div class="field">' +
+          '<label class="check-line" for="ci-add-today"><input type="checkbox" id="ci-add-today" name="addToday"> 同时加入今日工作台</label>' +
+          '<p class="hintline">记为「当天插入」；不勾选则只保存到归属项目。</p>' +
+        '</div>' +
         '<div class="field-row">' +
           '<div class="field"><label class="lbl" for="ci-project">归属项目</label>' +
             '<select class="select" id="ci-project" name="projectId">' + projectOptions(defaultProject) + '</select></div>' +
@@ -2533,7 +2933,6 @@
           '<div class="field"><label class="lbl">重复截止日期</label>' +
             '<input class="input" type="date" name="recurrenceUntil"></div>' +
         '</div>' +
-        '<label class="check-line"><input type="checkbox" name="addToday"> 同时加入今日计划（记为「当天插入」）</label>' +
       '</div>' +
       '<div class="modal-foot"><span class="muted">澄清后收集项会从收集箱移除</span><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
@@ -2564,13 +2963,23 @@
           });
           Store.data.tasks.unshift(task);
           if (fd.get('status') && fd.get('status') !== 'todo') setStatus(task, fd.get('status'));
-          if (fd.get('addToday')) addTaskToDay(task.id, todayStr(), 'adhoc');
+          var addedToday = false;
+          if (fd.get('addToday')) addedToday = addTaskToDay(task.id, todayStr(), 'adhoc');
           removeInboxItem(item.id);
           Store.save();
           closeModal();
           render();
-          toast('已澄清为任务');
+          toast(addedToday ? '已澄清为任务，并加入今日工作台' : '已澄清为任务');
         });
+        var statusSelect = $('#ci-status', root);
+        var addTodayBox = $('#ci-add-today', root);
+        function syncAddToday() {
+          var closed = statusSelect.value === 'closed';
+          addTodayBox.disabled = closed;
+          if (closed) addTodayBox.checked = false;
+        }
+        statusSelect.addEventListener('change', syncAddToday);
+        syncAddToday();
         setTimeout(function () { $('#ci-title', root).focus(); }, 30);
       }
     });
@@ -2581,34 +2990,41 @@
     if (!item) return;
     openModal(
       '<form id="inbox-edit-form">' +
-        '<div class="modal-head"><div style="flex:1"><h2>编辑收集项</h2></div>' +
+        '<div class="modal-head"><div style="flex:1"><h2>编辑收集项</h2>' +
+          '<p><span id="modal-autosave-state">修改后自动保存</span></p></div>' +
           '<button type="button" class="btn btn-icon btn-ghost" data-action="close-modal" data-tip="关闭">' + icon('x') + '</button></div>' +
         '<div class="modal-body">' +
           '<div class="field"><label class="lbl">内容</label><input class="input" name="title" value="' + esc(item.title) + '" required></div>' +
           '<div class="field"><label class="lbl">备注</label><textarea class="textarea" name="notes" style="min-height:100px">' + esc(item.notes) + '</textarea></div>' +
         '</div>' +
         '<div class="modal-foot"><span class="spacer"></span>' +
-          '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
-          '<button type="submit" class="btn btn-primary">保存</button></div>' +
+          '<button type="button" class="btn" data-action="close-modal">关闭</button></div>' +
       '</form>',
       {
         onMount: function (root) {
           var form = $('#inbox-edit-form', root);
-          form.addEventListener('submit', function (e) {
-            e.preventDefault();
-            var fd = new FormData(form);
-            var title = String(fd.get('title') || '').trim();
-            if (!title) return;
-            item.title = title;
-            item.notes = String(fd.get('notes') || '').trim();
-            Store.save();
-            closeModal();
-            render();
-            toast('已保存');
-          });
+          bindModalAutosave(form, function (opts) { return saveInboxEditModal(item, form, opts); });
         }
       }
     );
+  }
+
+  function saveInboxEditModal(item, form, opts) {
+    opts = opts || {};
+    var fd = new FormData(form);
+    var title = String(fd.get('title') || '').trim();
+    if (!title) {
+      setModalAutosaveState('内容不能为空');
+      if (!opts.silent) toast('收集内容不能为空');
+      return false;
+    }
+    item.title = title;
+    item.notes = String(fd.get('notes') || '').trim();
+    Store.save();
+    setModalAutosaveState(opts.silent ? '已自动保存' : '已保存');
+    if (!opts.silent) toast('已保存');
+    render();
+    return true;
   }
 
   function convertInboxToProject(id) {
@@ -3162,6 +3578,8 @@
   }
 
   async function performReset(mode) {
+    resetDrawerAutosave();
+    resetModalAutosave();
     try {
       await Store.reset(mode);
       ensureRecurringTasks();
@@ -3527,6 +3945,8 @@
    * 事件
    * ------------------------------------------------------------------ */
   function onDocClick(e) {
+    flushDrawerAutosave();
+    flushModalAutosave();
     var el = e.target.closest('[data-action]');
     if (!el) {
       if (!e.target.closest('[data-popover]')) closePopover();
@@ -3587,6 +4007,38 @@
         if (currentRoute() !== 'projects') location.hash = '#/projects';
         else render();
         break;
+      case 'add-history-to-today': {
+        var historyAdded = addTaskToDay(id, todayStr());
+        if (historyAdded) {
+          Store.save();
+          var historyItem = dayItem(id, todayStr());
+          toast(historyItem
+            ? '已加入今日工作台 · 记为「' + SOURCE_INFO[historyItem.source].label + '」'
+            : '已加入今日工作台');
+        } else {
+          toast('已经在今日工作台中了');
+        }
+        render();
+        break;
+      }
+      case 'add-history-unfinished': {
+        var historyDate = el.getAttribute('data-date') || ui.date;
+        var historyEntries = Store.tasksOfDay(historyDate).filter(function (entry) {
+          return !entry.item.removed && !isDone(entry.task);
+        });
+        var historyAddedCount = 0;
+        historyEntries.forEach(function (entry) {
+          if (!inToday(entry.task.id) && addTaskToDay(entry.task.id, todayStr())) historyAddedCount += 1;
+        });
+        if (historyAddedCount) {
+          Store.save();
+          toast('已将 ' + historyAddedCount + ' 项未完成任务加入今日工作台');
+        } else {
+          toast('未完成项已经在今日工作台中了');
+        }
+        render();
+        break;
+      }
       case 'add-to-day': {
         if (addTaskToDay(id, todayStr())) {
           Store.save();
@@ -3617,6 +4069,29 @@
         if (returnToPool(id, date || ui.date, 'returned')) {
           Store.save();
           toast('未完成，已回归工作池');
+        }
+        render();
+        break;
+      }
+      case 'preview-task-image': {
+        var previewTaskId = el.getAttribute('data-task');
+        var previewImageId = el.getAttribute('data-image');
+        var previewTask = Store.task(previewTaskId);
+        var previewImage = previewTask && (previewTask.images || []).filter(function (image) {
+          return image.id === previewImageId;
+        })[0];
+        if (previewImage) openImagePreview(previewImage);
+        break;
+      }
+      case 'remove-task-image':
+        removeTaskImage(el.getAttribute('data-task'), el.getAttribute('data-image'));
+        break;
+      case 'remove-from-day': {
+        var removeTask = Store.task(id);
+        var removeDisposition = removeTask && isDone(removeTask) ? 'removed' : 'returned';
+        if (returnToPool(id, date || ui.date, removeDisposition)) {
+          Store.save();
+          toast(removeDisposition === 'returned' ? '已移出今日工作台（未完成，已回归工作池）' : '已移出今日工作台');
         }
         render();
         break;
@@ -3667,6 +4142,17 @@
           render();
         }
         break;
+      case 'drawer-remove': {
+        var drawerRemoveTask = Store.task(ui.drawerTask);
+        var drawerDisposition = drawerRemoveTask && isDone(drawerRemoveTask) ? 'removed' : 'returned';
+        if (returnToPool(ui.drawerTask, ui.date, drawerDisposition)) {
+          Store.save();
+          toast(drawerDisposition === 'returned' ? '已移出今日工作台（未完成，已回归工作池）' : '已移出今日工作台');
+          closeDrawer();
+          render();
+        }
+        break;
+      }
       case 'drawer-complete': {
         var d = Store.task(ui.drawerTask);
         if (d) {
@@ -3860,6 +4346,8 @@
           var parsed = JSON.parse(await file.text());
           confirmDialog('导入备份？', '当前数据会被备份文件覆盖。', '确认导入', async function () {
             try {
+              resetDrawerAutosave();
+              resetModalAutosave();
               var state = await window.GTD_API.importState(parsed);
               Store.data = state;
               Store.ensureSettings();
@@ -3921,7 +4409,13 @@
       if (added) render();
     }, 5 * 60 * 1000);
     window.addEventListener('pagehide', function () {
+      flushDrawerAutosave();
+      flushModalAutosave();
       if (window.GTD_API && (Store._saving || Store._dirty)) window.GTD_API.beacon(Store.data);
+    });
+    window.addEventListener('blur', function () {
+      flushDrawerAutosave();
+      flushModalAutosave();
     });
 
     render();

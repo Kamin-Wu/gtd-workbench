@@ -44,6 +44,7 @@ class Source(str, Enum):
 class Disposition(str, Enum):
     returned = "returned"
     carried = "carried"
+    removed = "removed"
 
 
 class Recurrence(str, Enum):
@@ -85,6 +86,31 @@ class Project(BaseModel):
         return _validate_date(value)
 
 
+class TaskImage(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    name: str = ""
+    dataUrl: str = Field(min_length=1, max_length=6_000_000)
+    createdAt: str = ""
+
+    @field_validator("dataUrl")
+    @classmethod
+    def check_data_url(cls, value: str) -> str:
+        prefix = re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,", value)
+        if not prefix:
+            raise ValueError("expected a base64 png/jpeg/webp/gif data URL")
+        payload = value[prefix.end():]
+        if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", payload):
+            raise ValueError("invalid base64 image payload")
+        return value
+
+    @field_validator("createdAt")
+    @classmethod
+    def check_created(cls, value: str) -> str:
+        return _validate_stamp(value) or ""
+
+
 class Task(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -92,6 +118,7 @@ class Task(BaseModel):
     projectId: str = Field(min_length=1)
     title: str = Field(min_length=1)
     notes: str = ""
+    images: List[TaskImage] = Field(default_factory=list)
     importance: Importance = Importance.normal
     urgency: Urgency = Urgency.normal
     priority: int = Field(default=3, ge=1, le=3)

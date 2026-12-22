@@ -140,6 +140,93 @@ def test_planning_state_roundtrip(client: TestClient) -> None:
     assert reloaded["days"]["2026-12-15"]["planningClosedAt"] == "2026-12-15 09:40"
 
 
+def test_removed_day_item_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-done",
+            "projectId": "inbox",
+            "title": "已完成任务",
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "done",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    state["days"] = {
+        "2026-12-15": {
+            "planningClosedAt": None,
+            "items": [
+                {
+                    "taskId": "t-done",
+                    "source": "pool_planned",
+                    "minutes": 0,
+                    "addedAt": "2026-12-15",
+                    "removed": True,
+                    "removedAt": "2026-12-15 18:00",
+                    "disposition": "removed",
+                }
+            ],
+        }
+    }
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    item = client.get("/api/state").json()["days"]["2026-12-15"]["items"][0]
+    assert item["removed"] is True
+    assert item["disposition"] == "removed"
+
+
+def test_task_image_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    image = {
+        "id": "img-1",
+        "name": "screenshot.png",
+        "dataUrl": "data:image/png;base64,iVBORw0KGgo=",
+        "createdAt": "2026-12-15 10:00",
+    }
+    state["tasks"] = [
+        {
+            "id": "t-image",
+            "projectId": "inbox",
+            "title": "带图片的任务",
+            "notes": "进展：已贴图",
+            "images": [image],
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    reloaded = client.get("/api/state").json()
+    assert reloaded["tasks"][0]["images"] == [image]
+
+
+def test_task_image_rejects_non_image_data(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["tasks"] = [
+        {
+            "id": "t-image-bad",
+            "projectId": "inbox",
+            "title": "非法图片",
+            "images": [{"id": "img-bad", "dataUrl": "https://example.com/a.png"}],
+            "importance": "normal",
+            "urgency": "normal",
+            "priority": 3,
+            "status": "todo",
+            "monkey": "mine",
+            "createdAt": "2026-12-15",
+        }
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 422
+
+
 def test_demo_planning_state(client: TestClient) -> None:
     client.post("/api/reset", json={"mode": "demo"})
     state = client.get("/api/state").json()

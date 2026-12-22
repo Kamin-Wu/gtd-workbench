@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
+    images TEXT NOT NULL DEFAULT '[]',
     importance TEXT NOT NULL,
     urgency TEXT NOT NULL,
     priority INTEGER NOT NULL DEFAULT 3,
@@ -141,6 +142,7 @@ class Database:
     def _migrate(self, conn: sqlite3.Connection) -> None:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}
         additions = {
+            "images": "TEXT NOT NULL DEFAULT '[]'",
             "recurrence": "TEXT NOT NULL DEFAULT 'none'",
             "recurrence_until": "TEXT",
             "series_id": "TEXT",
@@ -197,6 +199,7 @@ class Database:
                 projectId=r["project_id"],
                 title=r["title"],
                 notes=r["notes"],
+                images=json.loads(r["images"] or "[]"),
                 importance=r["importance"],
                 urgency=r["urgency"],
                 priority=r["priority"],
@@ -307,17 +310,18 @@ class Database:
                 for index, task in enumerate(state.tasks):
                     conn.execute(
                         """INSERT INTO tasks
-                        (id, project_id, title, notes, importance, urgency, priority,
+                        (id, project_id, title, notes, images, importance, urgency, priority,
                          status, monkey, recurrence, recurrence_until, series_id,
                          recurrence_date, recurring_id, generated_date,
                          created_at, planned_start, planned_end,
                          actual_start, actual_end, total_minutes, sort_order)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             task.id,
                             task.projectId,
                             task.title,
                             task.notes,
+                            json.dumps([image.model_dump() for image in task.images], ensure_ascii=False),
                             task.importance.value,
                             task.urgency.value,
                             task.priority,

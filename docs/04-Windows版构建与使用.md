@@ -23,8 +23,8 @@ PyInstaller --onedir → 便携目录 → zip
 
 - Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-22 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`d1ed53f000f8d353104d9f32e95e76c5a5dddaed514f6463c7c134938f750f7e`
-- 当前 asset 由 commit `317661b` 构建（run [51023532586](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51023532586)），包含澄清加入今日、今日移出 / 历史承接、任务截图、详情自动保存与滚动修复；上一版由 commit `2e50025` 构建。
+- SHA256：`a933d6dd36d3cd54efe2073cba27fdea5e1e351c55a05a09c8889dad99b04c7e`
+- 当前 asset 由 commit `b63eed7` 构建（run [51028362909](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51028362909)），在上一版基础上增加今日列表稳定排序与原生窗口备份导出修复；上一版由 commit `317661b` 构建。
 
 ## 2. 交付形态
 
@@ -180,6 +180,15 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
 - 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。
+
+### 2026-12-22 再次更新便携包（排序与备份导出修复）
+
+- 迭代内容：
+  - 今日工作台修改任务属性后保持当前行顺序，显式排序 / 切换日期 / 重新进入页面后再重排
+  - 原生窗口启用 pywebview `ALLOW_DOWNLOADS`，修复「导出备份」被默认拦截的问题；Windows 导出会弹出保存对话框并默认定位到系统下载目录
+- 构建：run [51028362909](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51028362909)（commit `b63eed7`）成功：pytest 30 项通过、`--smoke-test` 通过（`OK port=57150`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,819,958 字节，SHA256 `a933d6dd36d3cd54efe2073cba27fdea5e1e351c55a05a09c8889dad99b04c7e`；已替换旧 asset 并更新 release notes
+- 仍需真机验收：导出保存对话框与文件落盘、原生窗口、DPI、WebView2 降级、SmartScreen、开机自启动真机行为
 
 ### 2026-12-22 更新便携包（体验优化）
 

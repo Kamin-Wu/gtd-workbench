@@ -1,7 +1,7 @@
 # Windows 版构建与使用
 
 > 状态：Windows 适配代码与 GitHub Actions 构建流水线已就绪；需要在 Windows 环境实际构建、验收。
-> 最后更新：2026-12-22
+> 最后更新：2026-12-23
 
 ## 1. 选型
 
@@ -21,10 +21,10 @@ PyInstaller --onedir → 便携目录 → zip
 
 ## 1.1 下载
 
-- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-22 更新 asset）
+- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-23 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`5ce0839c3909c08876bde579e7bee9318b2012a40e8d618c8a8b8db77897073b`
-- 当前 asset 由 commit `d20a0b9` 构建（run [51057224192](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51057224192)），在上一版基础上修复抽屉 / 弹窗滚动并增加今日表头筛选栏；上一版由 commit `b63eed7` 构建。
+- SHA256：`ead872bbac6548afeb406a3c7a9a83761c1205d782bf356bba094985e9e8b335`
+- 当前 asset 由 commit `a02a59f` 构建（run [51267020720](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51267020720)），在上一版基础上增加项目工作池表头筛选与排序，并同步 Web 服务器 / 多设备访问改动；上一版由 commit `d20a0b9` 构建。
 
 ## 2. 交付形态
 
@@ -180,6 +180,16 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - tag `v0.1.0-win-preview` 触发的 run [50107393813](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/50107393813) 同样成功。
 - 已发布 [GitHub Release v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release），asset 24.8 MB，SHA256 `11697f68…11e3ff6`。
 - 仍需真机验收：原生窗口、WebView2 降级、DPI、下载/导入对话框、SmartScreen、单实例交互。
+
+### 2026-12-23 同步项目表头筛选与 Web 多设备改动
+
+- 迭代内容：
+  - 项目工作池行动项清单支持表头排序（行动项 / 责任 / 四象限 / 优先级 / 状态）和筛选（责任 / 四象限 / 优先级 / 状态），保留 DDL 排序 / 筛选；修改属性时保持当前行顺序
+  - 同步 Web 服务器 / 多设备访问改动：访问口令登录、空闲时自动拉取其他设备的更新、多端同步并发保护；桌面便携版仍使用本地 SQLite，跨设备共享需部署 Web 模式
+- 构建：run [51267020720](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51267020720)（commit `a02a59f`）成功：pytest 34 项通过、`--smoke-test` 通过（`OK port=64962`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,825,349 字节，SHA256 `ead872bbac6548afeb406a3c7a9a83761c1205d782bf356bba094985e9e8b335`；已替换旧 asset 并更新 release notes
+- 已核对打包产物中的 `web/assets/app.js`、`api.js`、`style.css`、`index.html` 与当前仓库一致（仅 Windows checkout 的 CRLF 差异）
+- 仍需真机验收：项目表头筛选 / 排序交互、原生窗口、DPI、WebView2 降级、SmartScreen、保存对话框、开机自启动真机行为
 
 ### 2026-12-22 修复抽屉滚动并增加今日表头筛选
 

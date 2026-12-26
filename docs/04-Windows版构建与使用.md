@@ -1,7 +1,7 @@
 # Windows 版构建与使用
 
 > 状态：Windows 适配代码与 GitHub Actions 构建流水线已就绪；需要在 Windows 环境实际构建、验收。
-> 最后更新：2026-12-23
+> 最后更新：2026-12-26
 > 当前应用版本以 `app/src/gtd_app/_version.py` 为准，不在文档里写死；版本约定见 [版本号管理](06-版本号管理.md)。
 
 ## 1. 选型
@@ -22,10 +22,10 @@ PyInstaller --onedir → 便携目录 → zip
 
 ## 1.1 下载
 
-- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-23 更新 asset）
+- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-26 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`ead872bbac6548afeb406a3c7a9a83761c1205d782bf356bba094985e9e8b335`
-- 当前 asset 由 commit `a02a59f` 构建（run [51267020720](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51267020720)），在上一版基础上增加项目工作池表头筛选与排序，并同步 Web 服务器 / 多设备访问改动；上一版由 commit `d20a0b9` 构建。
+- SHA256：`2e91e304145b2b8f6c658ec92cb6ffd2d6801f38976a4acc58ff7be2c3f17a00`
+- 当前 asset 由 commit `9f622a2` 构建（run [51900189757](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51900189757)），应用版本 `0.4.1`；在上一版基础上增加页面内查找、删除与垃圾箱、版本号管理、工作项悬停与选中行颜色优化。上一版由 commit `a02a59f` 构建（run [51267020720](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51267020720)）。
 
 ## 2. 交付形态
 
@@ -160,6 +160,18 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - **无 Windows 构建环境时**：只能准备代码和 CI，无法在 macOS 上产出 exe。
 
 ## 9. 已知问题与排查记录
+
+### 2026-12-26 页面内查找、垃圾箱、版本号与悬停颜色
+
+- 迭代内容：
+  - Web 页面内查找：`Ctrl+F` / `⌘+F` 打开查找条，支持高亮全部匹配、当前匹配强调、匹配计数、上一个 / 下一个、无结果提示与 `Esc` 关闭；页面切换与弹窗 / 抽屉变化后自动刷新
+  - 删除与垃圾箱：项目 / 任务右键删除后进入垃圾箱，可恢复、永久删除或清空；删除项目时连同行动项与当日计划记录归档；数据格式升至 4，旧数据自动迁移
+  - 版本号管理：应用版本统一来自 `app/src/gtd_app/_version.py`；侧边栏、帮助页与窗口标题显示版本；Windows exe 写入版本资源，包内附带 `VERSION.txt`
+  - 工作项表格行与四象限卡片的悬停背景改为更明显的浅蓝色，多选选中行底色加深
+- 构建：run [51900189757](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51900189757)（commit `9f622a2`）成功：版本号检查通过（0.4.1）、pytest 46 项通过、`--smoke-test` 通过（`Smoke test: OK port=50325 version=0.4.1`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,842,895 字节，SHA256 `2e91e304145b2b8f6c658ec92cb6ffd2d6801f38976a4acc58ff7be2c3f17a00`；已替换旧 asset 并更新 release notes
+- 已核对包内 `web/assets/app.js`、`web/assets/style.css` 包含页面内查找与悬停颜色改动；`VERSION.txt` 记录 `0.4.1` / commit `9f622a2` / built `2026-12-26T05:02:27Z`
+- 仍需真机验收：页面内查找在 WebView2 原生窗口中的交互、垃圾箱恢复流程、版本号显示、悬停 / 选中行颜色、原生窗口、DPI、WebView2 降级、SmartScreen、保存对话框、开机自启动真机行为
 
 ### 2026-12-15 首次构建：自检挂起 6 小时
 

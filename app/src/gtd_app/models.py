@@ -55,6 +55,11 @@ class Recurrence(str, Enum):
     monthly = "monthly"
 
 
+class TrashKind(str, Enum):
+    project = "project"
+    task = "task"
+
+
 def _validate_date(value: str) -> str:
     if value and not DATE_RE.match(value):
         raise ValueError(f"expected YYYY-MM-DD, got {value!r}")
@@ -239,16 +244,74 @@ class Settings(BaseModel):
     quick: QuickDefaults = Field(default_factory=QuickDefaults)
 
 
+class TrashDayItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    date: str
+    item: DayItem
+
+    @field_validator("date")
+    @classmethod
+    def check_date(cls, value: str) -> str:
+        return _validate_date(value)
+
+
+class TrashEntry(BaseModel):
+    """A deleted project or task, kept so it can be restored.
+
+    ``kind == "task"`` stores exactly one task in ``tasks``. ``kind == "project"``
+    stores the project in ``project`` plus the tasks that were deleted with it.
+    ``dayItems`` keeps the task's removed daily-plan history so restoring the
+    task also restores its time tracking / disposition records.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1)
+    kind: TrashKind
+    deletedAt: str = ""
+    project: Optional[Project] = None
+    tasks: List[Task] = Field(default_factory=list)
+    dayItems: List[TrashDayItem] = Field(default_factory=list)
+
+    @field_validator("deletedAt")
+    @classmethod
+    def check_deleted_at(cls, value: str) -> str:
+        return _validate_stamp(value) or ""
+
+    @model_validator(mode="after")
+    def check_shape(self) -> "TrashEntry":
+        if self.kind is TrashKind.project:
+            if self.project is None:
+                raise ValueError("project trash entries require a project")
+        else:
+            if self.project is not None:
+                raise ValueError("task trash entries must not carry a project")
+            if len(self.tasks) != 1:
+                raise ValueError("task trash entries require exactly one task")
+        task_ids = [task.id for task in self.tasks]
+        if len(task_ids) != len(set(task_ids)):
+            raise ValueError("duplicate task id in trash entry")
+        task_set = set(task_ids)
+        for day_item in self.dayItems:
+            if day_item.item.taskId not in task_set:
+                raise ValueError(
+                    f"trash day item references missing task {day_item.item.taskId}"
+                )
+        return self
+
+
 class AppState(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    version: int = 3
+    version: int = 4
     settings: Settings = Field(default_factory=Settings)
     inboxItems: List[InboxItem] = Field(default_factory=list)
     recurringTemplates: List[RecurringTemplate] = Field(default_factory=list)
     projects: List[Project] = Field(default_factory=list)
     tasks: List[Task] = Field(default_factory=list)
     days: Dict[str, DayPlan] = Field(default_factory=dict)
+    trash: List[TrashEntry] = Field(default_factory=list)
 
     @field_validator("days")
     @classmethod
@@ -283,6 +346,9 @@ class AppState(BaseModel):
         template_ids = [t.id for t in self.recurringTemplates]
         if len(template_ids) != len(set(template_ids)):
             raise ValueError("duplicate recurring template id")
+        trash_ids = [entry.id for entry in self.trash]
+        if len(trash_ids) != len(set(trash_ids)):
+            raise ValueError("duplicate trash entry id")
         return self
 
 

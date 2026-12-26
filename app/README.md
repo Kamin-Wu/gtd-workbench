@@ -2,6 +2,18 @@
 
 FastAPI + SQLite + 现有 Web UI + pywebview 的本地 GTD 桌面应用；同一套后端也可部署为 Web 服务。
 
+## 版本号
+
+应用版本只定义在 `src/gtd_app/_version.py`，每次迭代都要提升版本号并更新仓库根目录 `CHANGELOG.md`：
+
+```bash
+cd app
+.venv/bin/python scripts/version.py bump minor
+.venv/bin/python scripts/version.py check
+```
+
+`pyproject.toml` 动态读取版本；API `/api/health`、界面、打包产物版本信息与 CI 标签校验均以该文件为准。详见仓库 `docs/06-版本号管理.md`。
+
 ## 开发运行
 
 ```bash
@@ -40,7 +52,7 @@ open "dist/GTD Workbench.app"
 
 ```bash
 cd app
-.venv/bin/pytest
+PYTHONPATH=src .venv/bin/python -m pytest -q
 ```
 
 ## Windows 便携版

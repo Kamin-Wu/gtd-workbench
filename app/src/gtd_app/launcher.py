@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import secrets
 import socket
@@ -15,10 +16,12 @@ from pathlib import Path
 
 import uvicorn
 
+from . import __version__
 from .api import create_app
 from .config import app_data_dir
 
 APP_TITLE = "GTD 工作台"
+APP_TITLE_VERSION = f"{APP_TITLE} v{__version__}"
 _LOCK_HANDLE = None
 _DIAG_STREAM = None
 
@@ -205,7 +208,7 @@ def _browser_mode(port: int, token: str, data_dir: Path) -> None:
         from tkinter import ttk
 
         root = tk.Tk()
-        root.title(f"{APP_TITLE} · 浏览器模式")
+        root.title(f"{APP_TITLE_VERSION} · 浏览器模式")
         root.geometry("560x210")
         root.resizable(False, False)
         frame = ttk.Frame(root, padding=18)
@@ -240,7 +243,7 @@ def _run(args: argparse.Namespace, data_dir: Path) -> int:
     interactive = not (args.smoke_test or args.no_window)
     _runtime_log(
         data_dir,
-        f"start argv={sys.argv[1:]} platform={sys.platform} "
+        f"start argv={sys.argv[1:]} version={__version__} platform={sys.platform} "
         f"frozen={getattr(sys, 'frozen', False)} exe={sys.executable}",
     )
 
@@ -288,7 +291,7 @@ def _run(args: argparse.Namespace, data_dir: Path) -> int:
     if args.smoke_test:
         # Verify API + bundled web assets + state endpoint.
         _runtime_log(data_dir, "smoke: checking static UI and state endpoint")
-        for path in ("/", "/api/state"):
+        for path in ("/", "/api/health", "/api/state"):
             request = urllib.request.Request(
                 f"http://127.0.0.1:{port}{path}", headers={"X-GTD-Token": token}
             )
@@ -298,8 +301,14 @@ def _run(args: argparse.Namespace, data_dir: Path) -> int:
                 body = response.read()
                 if path == "/" and b"GTD" not in body:
                     raise RuntimeError("web assets are missing from the bundle")
+                if path == "/api/health":
+                    payload = json.loads(body)
+                    if payload.get("version") != __version__:
+                        raise RuntimeError(
+                            f"smoke test version mismatch: {payload.get('version')!r} != {__version__!r}"
+                        )
             _runtime_log(data_dir, f"smoke: {path} ok")
-        _smoke_result(data_dir, f"OK port={port}")
+        _smoke_result(data_dir, f"OK port={port} version={__version__}")
         _runtime_log(data_dir, f"READY http://127.0.0.1:{port}/")
         print(f"READY http://127.0.0.1:{port}/")
         server.should_exit = True
@@ -336,7 +345,7 @@ def _run(args: argparse.Namespace, data_dir: Path) -> int:
         _enable_webview_downloads(webview)
         _runtime_log(data_dir, "opening native window")
         webview.create_window(
-            APP_TITLE,
+            APP_TITLE_VERSION,
             url=url,
             width=1320,
             height=860,

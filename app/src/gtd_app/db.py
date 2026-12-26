@@ -16,6 +16,7 @@ from .models import (
     RecurringTemplate,
     Settings,
     Task,
+    TrashEntry,
 )
 
 SCHEMA = """
@@ -113,6 +114,13 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS trash (
+    id TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -136,7 +144,7 @@ class Database:
             conn.executescript(SCHEMA)
             self._migrate(conn)
             conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3')"
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')"
             )
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
@@ -174,6 +182,9 @@ class Database:
             ).fetchall()
             template_rows = conn.execute(
                 "SELECT * FROM recurring_templates ORDER BY sort_order, rowid"
+            ).fetchall()
+            trash_rows = conn.execute(
+                "SELECT * FROM trash ORDER BY sort_order, rowid"
             ).fetchall()
             quick_row = conn.execute(
                 "SELECT value FROM settings WHERE key = 'quick'"
@@ -260,6 +271,9 @@ class Database:
             )
             for r in inbox_rows
         ]
+        trash = [
+            TrashEntry.model_validate_json(r["payload"]) for r in trash_rows
+        ]
         quick = QuickDefaults()
         if quick_row:
             try:
@@ -267,13 +281,14 @@ class Database:
             except Exception:
                 quick = QuickDefaults()
         state = AppState(
-            version=3,
+            version=4,
             settings=Settings(quick=quick),
             inboxItems=inbox,
             recurringTemplates=recurring,
             projects=project_models,
             tasks=task_models,
             days=days,
+            trash=trash,
         )
         return state
 
@@ -286,6 +301,7 @@ class Database:
                 conn.execute("DELETE FROM projects")
                 conn.execute("DELETE FROM inbox_items")
                 conn.execute("DELETE FROM recurring_templates")
+                conn.execute("DELETE FROM trash")
                 conn.execute("DELETE FROM settings")
 
                 for index, project in enumerate(state.projects):
@@ -397,6 +413,18 @@ class Database:
                     "INSERT OR REPLACE INTO settings(key, value) VALUES ('quick', ?)",
                     (state.settings.quick.model_dump_json(),),
                 )
+                for index, entry in enumerate(state.trash):
+                    conn.execute(
+                        """INSERT INTO trash
+                        (id, deleted_at, payload, sort_order)
+                        VALUES (?, ?, ?, ?)""",
+                        (
+                            entry.id,
+                            entry.deletedAt,
+                            entry.model_dump_json(),
+                            index,
+                        ),
+                    )
                 conn.execute(
                     "INSERT OR REPLACE INTO meta(key, value) VALUES ('updated_at', ?)",
                     (datetime.now(timezone.utc).isoformat(),),

@@ -2,6 +2,7 @@
 
 > 状态：Windows 适配代码与 GitHub Actions 构建流水线已就绪；需要在 Windows 环境实际构建、验收。
 > 最后更新：2026-12-23
+> 当前应用版本以 `app/src/gtd_app/_version.py` 为准，不在文档里写死；版本约定见 [版本号管理](06-版本号管理.md)。
 
 ## 1. 选型
 
@@ -72,15 +73,18 @@ SQLite schema 完全一致。
 
 - 触发：手动 `workflow_dispatch`，或推送 `v*` tag。
 - 环境：`windows-latest` + Python 3.12。
-- 步骤：pytest → `app/scripts/build_windows.ps1` → 上传 artifact `GTD-Workbench-Windows-portable`。
-- 产物：`app/dist/GTD-Workbench-win-x64-portable.zip`。
+- 步骤：校验版本号 → `app/scripts/build_windows.ps1`（pytest → PyInstaller → 自检）→ 上传 artifact `GTD-Workbench-Windows-portable`。
+- 产物：`app/dist/GTD-Workbench-win-x64-portable.zip`，压缩包内 `VERSION.txt` 记录版本号、commit 和构建时间。
 
 ```bash
-# 推送后
-git tag v0.1.0-windows
-git push origin v0.1.0-windows
+# 先按版本号管理流程提升版本号并更新 CHANGELOG
+VERSION="$(cd app && .venv/bin/python scripts/version.py show)"
+git tag "v${VERSION}-windows"          # 必须匹配 app/src/gtd_app/_version.py
+git push origin "v${VERSION}-windows"
 # 或在 GitHub Actions 页面手动 Run workflow
 ```
+
+标签名必须以 `v<当前版本号>` 开头（可有 `-windows` / `-win-preview` 等后缀）；否则 workflow 的 “Verify version” 步骤会失败。本地手动构建时，`build_windows.ps1` 也会先校验版本号和 CHANGELOG。
 
 ### 5.2 本地 Windows 构建
 
@@ -91,7 +95,7 @@ cd app
 powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 ```
 
-脚本会创建 `.venv`、安装依赖、跑 pytest、PyInstaller 打包、`--smoke-test` 自检、创建 `data/` 目录、压缩 zip。
+脚本会创建 `.venv`、安装依赖、校验版本号、跑 pytest、PyInstaller 打包、`--smoke-test` 自检、创建 `data/` 目录、写入 `VERSION.txt` 并压缩 zip。exe 的文件版本 / 产品版本来自 `app/src/gtd_app/_version.py`，无需手工填写。
 
 PyInstaller 不能从 macOS 交叉编译 Windows 包。
 
@@ -99,10 +103,11 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 
 - `--onedir`（不是 onefile）：启动更快、WebView2/pythonnet 依赖更稳定、杀软误报更少。
 - 图标：`assets/app.ico`。
+- 版本：PyInstaller 使用 `version.py win-version-file` 生成的版本资源，exe 属性里能看到 `FileVersion` / `ProductVersion`；解压目录的 `VERSION.txt` 包含版本号、commit 与构建时间。
 - 包含：`web/`、`assets/`（含演示数据）、Python 运行时、FastAPI、uvicorn、pywebview、pythonnet/clr。
-- 自检：打包后运行 `GTD Workbench.exe --smoke-test`，验证 API、静态 UI、状态接口。
+- 自检：打包后运行 `GTD Workbench.exe --smoke-test`，验证 API、静态 UI、状态接口与 `/api/health` 返回的版本号。
 - windowed exe 没有控制台，因此启动器把自检结果和启动过程写入数据目录：
-  - `smoke-test.log`：`OK port=...` 或 `FAIL ...`
+  - `smoke-test.log`：`OK port=... version=...` 或 `FAIL ...`
   - `runtime.log`：启动过程里程碑（锁、建 app、端口、health、自检、退出）
   - `error.log`：异常堆栈
 - 构建脚本用 180 秒 watchdog 等待自检进程；超时或非零退出会打印并保留上述日志（同时上传为 `GTD-Workbench-Windows-diagnostics` artifact），不会像之前那样挂 6 小时。

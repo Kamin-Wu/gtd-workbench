@@ -37,7 +37,7 @@ def empty_state() -> AppState:
         createdAt=today_str(),
     )
     return AppState(
-        version=3,
+        version=4,
         settings=Settings(quick=QuickDefaults(projectId="inbox", priority=3)),
         inboxItems=[],
         recurringTemplates=[],
@@ -52,7 +52,7 @@ def demo_state() -> AppState:
     if not path.exists():
         raise FileNotFoundError(f"demo seed not found: {path}")
     raw = json.loads(path.read_text(encoding="utf-8"))
-    raw["version"] = 3
+    raw["version"] = 4
     # Keep the inbox project as the first entry even if the seed changes later.
     raw["projects"].sort(key=lambda p: 0 if p.get("inbox") else 1)
     state = AppState.model_validate(raw)

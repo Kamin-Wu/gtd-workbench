@@ -25,6 +25,9 @@
   --blue: #1d4ed8;
   --blue-weak: #eaf0fe;
   --gray-weak: #f1f3f7;
+  --work-item-hover: #e8efff;
+  --work-item-selected: #dee8ff;
+  --work-item-selected-hover: #d5e1ff;
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
   --shadow-md: 0 10px 28px rgba(16, 24, 40, .09);
   --shadow-lg: 0 24px 60px rgba(16, 24, 40, .18);
@@ -227,8 +230,8 @@ table.grid th {
 .filter-clear:hover { text-decoration: underline; }
 table.grid td { padding: 10px 14px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
 table.grid tr:last-child td { border-bottom: 0; }
-table.grid tbody tr { transition: background .12s; }
-table.grid tbody tr:hover { background: #fafbfe; }
+table.grid tbody tr { transition: background-color .12s ease; }
+table.grid tbody tr:hover { background: var(--work-item-hover); }
 .cell-task { min-width: 320px; }
 .task-main { cursor: pointer; }
 .task-title { font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.45; }
@@ -304,8 +307,8 @@ table.grid tbody tr:hover { background: #fafbfe; }
 .quad-head .quad-count { font-size: 11.5px; color: var(--muted); background: var(--gray-weak); border-radius: 999px; padding: 1px 8px; font-weight: 700; }
 .quad-sub { font-size: 11.5px; color: var(--muted-2); margin: 2px 0 10px; }
 .m-list { display: flex; flex-direction: column; gap: 3px; }
-.m-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
-.m-row:hover { background: #f8faff; border-color: #e9eefb; }
+.m-row { display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; transition: background-color .12s ease, border-color .12s ease; }
+.m-row:hover { background: var(--work-item-hover); border-color: #d3def9; }
 .m-row .m-body { flex: 1; min-width: 0; }
 .m-row .m-title { font-size: 12.8px; font-weight: 600; color: var(--ink-2); line-height: 1.4; }
 .m-row .m-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; color: var(--muted-2); flex-wrap: wrap; }
@@ -463,6 +466,23 @@ table.grid tbody tr:hover { background: #fafbfe; }
 .pop-custom .btn { height: 30px; padding: 0 9px; font-size: 12px; flex: none; }
 .pop-note { font-size: 10.5px; color: var(--muted-2); margin-top: 8px; line-height: 1.5; }
 
+/* 右键菜单 */
+.ctx-menu {
+  position: fixed; z-index: 95; min-width: 168px; padding: 5px;
+  background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow-md); animation: pop .12s ease;
+}
+.ctx-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--ink-2); font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.ctx-menu button:hover { background: #f4f6fa; }
+.ctx-menu button.danger { color: var(--red); }
+.ctx-menu button.danger:hover { background: var(--red-weak); }
+.ctx-menu .ico { width: 15px; height: 15px; }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--line-2); }
+
 /* Toast */
 .toast-root { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast {
@@ -472,6 +492,55 @@ table.grid tbody tr:hover { background: #fafbfe; }
 }
 .toast .ico { width: 14px; height: 14px; color: #6ee7b7; }
 .toast.out { animation: toastOut .18s ease forwards; }
+
+/* ---------------- 页面内查找 ---------------- */
+.find-bar {
+  position: fixed; top: 14px; left: 50%; z-index: 200;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px;
+  width: 420px; max-width: calc(100vw - 24px);
+  padding: 5px 6px 5px 10px;
+  background: #fff; border: 1px solid var(--line);
+  border-radius: 11px; box-shadow: var(--shadow-md);
+  animation: findIn .16s ease;
+}
+.find-bar[hidden] { display: none; }
+.find-lead { color: var(--muted-2); display: grid; place-items: center; flex: none; }
+.find-lead .ico { width: 15px; height: 15px; }
+.find-input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 4px;
+  border: 0; outline: 0; background: transparent;
+  font-size: 13px; color: var(--ink);
+}
+.find-input::placeholder { color: var(--muted-2); }
+.find-count {
+  flex: none; min-width: 44px; text-align: right;
+  font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.find-bar.no-result .find-input,
+.find-bar.no-result .find-count { color: var(--red); }
+.find-btn {
+  flex: none; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent;
+  color: var(--muted); display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.find-btn:hover:not(:disabled) { background: #f1f3f8; color: var(--ink-2); }
+.find-btn:disabled { opacity: .35; cursor: default; }
+.find-btn .ico { width: 15px; height: 15px; }
+.find-btn.find-close { margin-left: 1px; }
+mark.find-hit {
+  background: #ffe066; color: #111827;
+  padding: 0; margin: 0; border-radius: 2px;
+}
+mark.find-hit.find-current {
+  background: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(180, 83, 9, .35);
+}
+/* Chromium / Safari 17.2+ 用 CSS Custom Highlight，不改动页面 DOM。 */
+::highlight(gtd-find-matches) { background-color: #ffe066; color: #111827; }
+::highlight(gtd-find-current) { background-color: #f59e0b; color: #111827; }
 
 /* ---------------- 说明页 ---------------- */
 .about { max-width: 1000px; }
@@ -542,6 +611,7 @@ table.grid tbody tr:hover { background: #fafbfe; }
 @keyframes slideIn { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(6px); } }
+@keyframes findIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1080px) {
@@ -694,7 +764,8 @@ table.grid tbody tr:hover { background: #fafbfe; }
 
 .cell-check { width: 38px; }
 .cell-check input, .pp-toolbar input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; }
-tr.is-selected { background: #f7f9ff; }
+tr.is-selected { background: var(--work-item-selected); }
+table.grid tbody tr.is-selected:hover { background: var(--work-item-selected-hover); }
 .cell-select {
   appearance: none; -webkit-appearance: none;
   border: 1px solid transparent; border-radius: 999px;

@@ -11,11 +11,20 @@ if (-not (Test-Path $VenvPython)) {
 
 & $VenvPython -m pip install --upgrade pip
 & $VenvPython -m pip install -e ".[dev]"
+& $VenvPython scripts\version.py check
+if ($LASTEXITCODE -ne 0) { throw "version check failed" }
+$Version = (& $VenvPython scripts\version.py show).Trim()
+if ($LASTEXITCODE -ne 0) { throw "version read failed" }
+Write-Host "Version: $Version"
 & $VenvPython -m pytest -q
 if ($LASTEXITCODE -ne 0) { throw "pytest failed" }
 
 Remove-Item -Recurse -Force "$Root\build", "$Root\dist", "$Root\GTD Workbench.spec" -ErrorAction SilentlyContinue
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $Root ".pyinstaller-windows"
+
+$VersionFile = Join-Path $env:TEMP ("gtd-workbench-version-" + [guid]::NewGuid().ToString("N") + ".txt")
+& $VenvPython scripts\version.py win-version-file --output $VersionFile
+if ($LASTEXITCODE -ne 0) { throw "version resource generation failed" }
 
 & $VenvPython -m PyInstaller `
     --noconfirm `
@@ -23,6 +32,7 @@ $env:PYINSTALLER_CONFIG_DIR = Join-Path $Root ".pyinstaller-windows"
     --windowed `
     --name "GTD Workbench" `
     --icon "assets\app.ico" `
+    --version-file $VersionFile `
     --paths src `
     --add-data "web;web" `
     --add-data "assets;assets" `
@@ -45,6 +55,7 @@ $env:PYINSTALLER_CONFIG_DIR = Join-Path $Root ".pyinstaller-windows"
     --hidden-import uvicorn.lifespan.on `
     run_app.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+Remove-Item $VersionFile -Force -ErrorAction SilentlyContinue
 
 $AppDir = Join-Path $Root "dist\GTD Workbench"
 $Exe = Join-Path $AppDir "GTD Workbench.exe"
@@ -147,6 +158,8 @@ error.log        最近一次启动异常（如有）
 "@
 Set-Content -Path (Join-Path $DataDir "README.txt") -Value $DataReadme -Encoding UTF8
 Copy-Item -Path (Join-Path $Root "README-Windows.txt") -Destination (Join-Path $AppDir "README-Windows.txt") -Force
+& $VenvPython scripts\version.py build-info --output (Join-Path $AppDir "VERSION.txt")
+if ($LASTEXITCODE -ne 0) { throw "build info generation failed" }
 
 $Zip = Join-Path $Root "dist\GTD-Workbench-win-x64-portable.zip"
 Compress-Archive -Path $AppDir -DestinationPath $Zip -Force

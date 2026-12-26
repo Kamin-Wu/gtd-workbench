@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gtd-workbench"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Local-first GTD desktop app: FastAPI + SQLite + pywebview"
 requires-python = ">=3.12"
 dependencies = [
@@ -26,6 +26,9 @@ package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "gtd_app._version.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

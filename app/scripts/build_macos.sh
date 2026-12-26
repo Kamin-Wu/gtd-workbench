@@ -11,6 +11,10 @@ if [ ! -x .venv/bin/pyinstaller ]; then
   exit 1
 fi
 
+.venv/bin/python scripts/version.py check
+VERSION="$(.venv/bin/python scripts/version.py show)"
+echo "Version: $VERSION"
+
 rm -rf build dist "GTD Workbench.spec"
 
 .venv/bin/pyinstaller \
@@ -36,6 +40,23 @@ rm -rf build dist "GTD Workbench.spec"
   --hidden-import "uvicorn.protocols.websockets.websockets_impl" \
   --hidden-import "uvicorn.lifespan.on" \
   run_app.py
+
+# Stamp the app version into the bundle and keep a readable copy with build info.
+PLIST="dist/GTD Workbench.app/Contents/Info.plist"
+.venv/bin/python - "$PLIST" "$VERSION" <<'PY'
+import plistlib
+import sys
+
+path, version = sys.argv[1], sys.argv[2]
+with open(path, "rb") as handle:
+    info = plistlib.load(handle)
+info["CFBundleShortVersionString"] = version
+info["CFBundleVersion"] = version
+with open(path, "wb") as handle:
+    plistlib.dump(info, handle, sort_keys=False)
+PY
+mkdir -p "dist/GTD Workbench.app/Contents/Resources"
+.venv/bin/python scripts/version.py build-info --output "dist/GTD Workbench.app/Contents/Resources/VERSION.txt"
 
 # Ad-hoc signature so the local build runs without a developer certificate.
 codesign --force --deep --sign - "dist/GTD Workbench.app"

@@ -103,7 +103,7 @@ def test_export_and_import(client: TestClient) -> None:
     assert export.status_code == 200
     assert "attachment" in export.headers["content-disposition"]
     payload = export.json()
-    assert payload["version"] == 3
+    assert payload["version"] == 4
 
     client.post("/api/reset", json={"mode": "empty"})
     assert client.get("/api/state").json()["tasks"] == []
@@ -364,3 +364,107 @@ def test_demo_seed_has_recurring_template(client: TestClient) -> None:
     state = client.get("/api/state").json()
     assert any(p["id"] == "recurring" for p in state["projects"])
     assert len(state["recurringTemplates"]) >= 1
+
+
+def _trash_task(task_id: str = "t-trash", project_id: str = "inbox") -> dict:
+    return {
+        "id": task_id,
+        "projectId": project_id,
+        "title": "待删除任务",
+        "notes": "进展：先删掉",
+        "importance": "normal",
+        "urgency": "normal",
+        "priority": 3,
+        "status": "todo",
+        "monkey": "mine",
+        "createdAt": "2026-12-15",
+    }
+
+
+def test_trash_roundtrip(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    project = {
+        "id": "p-trash",
+        "title": "已删除项目",
+        "short": "项目",
+        "notes": "项目进展",
+        "status": "doing",
+        "createdAt": "2026-12-15",
+        "plannedStart": "",
+        "plannedEnd": "",
+        "inbox": False,
+    }
+    state["trash"] = [
+        {
+            "id": "trash-task",
+            "kind": "task",
+            "deletedAt": "2026-12-15 10:00",
+            "tasks": [_trash_task()],
+            "dayItems": [
+                {
+                    "date": "2026-12-15",
+                    "item": {
+                        "taskId": "t-trash",
+                        "source": "pool_planned",
+                        "minutes": 30,
+                        "addedAt": "2026-12-15 09:00",
+                    }
+                }
+            ],
+        },
+        {
+            "id": "trash-project",
+            "kind": "project",
+            "deletedAt": "2026-12-15 11:00",
+            "project": project,
+            "tasks": [_trash_task("t-in-project", "p-trash")],
+            "dayItems": [],
+        },
+    ]
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+    trash = client.get("/api/state").json()["trash"]
+    assert [entry["kind"] for entry in trash] == ["task", "project"]
+    assert trash[0]["dayItems"][0]["item"]["minutes"] == 30
+    assert trash[1]["project"]["title"] == "已删除项目"
+    assert trash[1]["tasks"][0]["projectId"] == "p-trash"
+
+
+def test_trash_validation(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    state["trash"] = [
+        {"id": "trash-bad", "kind": "task", "tasks": [_trash_task(), _trash_task("t-two")]}
+    ]
+    assert client.put("/api/state", json=state).status_code == 422
+
+    state = client.get("/api/state").json()
+    state["trash"] = [
+        {
+            "id": "trash-bad-ref",
+            "kind": "task",
+            "tasks": [_trash_task()],
+            "dayItems": [{"date": "2026-12-15", "item": {"taskId": "missing", "source": "adhoc"}}],
+        }
+    ]
+    assert client.put("/api/state", json=state).status_code == 422
+
+
+def test_old_state_without_trash_loads(client: TestClient) -> None:
+    # Saving an older payload without a trash key should keep working; trash
+    # defaults to an empty list.
+    state = client.get("/api/state").json()
+    state.pop("trash", None)
+    res = client.put("/api/state", json=state)
+    assert res.status_code == 200, res.text
+
+
+def test_trash_survives_new_app_instance(data_dir: Path) -> None:
+    client = TestClient(create_app(token=None, data_dir=data_dir))
+    state = client.get("/api/state").json()
+    state["trash"] = [
+        {"id": "trash-persist", "kind": "task", "deletedAt": "2026-12-15 10:00", "tasks": [_trash_task()]}
+    ]
+    assert client.put("/api/state", json=state).status_code == 200
+    again = TestClient(create_app(token=None, data_dir=data_dir)).get("/api/state").json()
+    assert again["trash"][0]["id"] == "trash-persist"
+    assert again["trash"][0]["tasks"][0]["title"] == "待删除任务"

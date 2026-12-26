@@ -94,7 +94,8 @@
     alert: '<path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4M12 17h.01"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5"/>',
     'user-check': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.5 3.3-5.5 6.5-5.5 1.2 0 2.3.25 3.2.7"/><path d="m15 18 2 2 4-4"/>',
-    'user-x': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.5 3.3-5.5 6.5-5.5"/><path d="m16 16 4 4M20 16l-4 4"/>'
+    'user-x': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.7-3.5 3.3-5.5 6.5-5.5"/><path d="m16 16 4 4M20 16l-4 4"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>'
   };
   function icon(name, cls) {
     return '<svg class="ico ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
@@ -133,6 +134,16 @@
     adhoc: { label: '当天插入', short: '插入', cls: 'adhoc' }
   };
   var RECURRING_PROJECT_ID = 'recurring';
+  // 版本号来自后端 /api/health（单一来源：src/gtd_app/_version.py）。
+  var APP_INFO = { version: '' };
+  function applyAppVersion(info) {
+    var version = info && info.version ? String(info.version) : '';
+    if (!version) return;
+    APP_INFO.version = version;
+    var side = document.getElementById('app-version');
+    if (side) side.textContent = 'v' + version;
+    document.title = 'GTD 工作台 v' + version;
+  }
   var RECURRENCE_INFO = {
     none: { label: '不重复', short: '' },
     daily: { label: '每天', short: '每天' },
@@ -469,6 +480,7 @@
       var changed = false;
       if (!Array.isArray(this.data.inboxItems)) { this.data.inboxItems = []; changed = true; }
       if (!Array.isArray(this.data.recurringTemplates)) { this.data.recurringTemplates = []; changed = true; }
+      if (!Array.isArray(this.data.trash)) { this.data.trash = []; changed = true; }
       if (!this.data.settings) this.data.settings = {};
       if (!this.data.settings.quick) {
         this.data.settings.quick = { projectId: 'inbox', importance: DEFAULT_ENTRY_ATTRS.importance, urgency: DEFAULT_ENTRY_ATTRS.urgency, priority: DEFAULT_ENTRY_ATTRS.priority, monkey: 'mine', recurrence: 'none' };
@@ -919,7 +931,7 @@
   function currentRoute() {
     var h = location.hash.replace(/^#\/?/, '');
     if (h === 'pool') return 'projects';
-    return ['today', 'inbox', 'projects', 'matrix', 'review', 'about'].indexOf(h) !== -1 ? h : 'today';
+    return ['today', 'inbox', 'projects', 'matrix', 'review', 'trash', 'about'].indexOf(h) !== -1 ? h : 'today';
   }
 
   function updateSidebar() {
@@ -930,10 +942,12 @@
     var tcount = Store.tasksOfDay(ui.date).filter(function (e) { return !e.item.removed; }).length;
     var pcount = Store.data.projects.filter(function (p) { return !p.inbox && p.id !== RECURRING_PROJECT_ID && projectIsActive(p); }).length;
     var icount = (Store.data.inboxItems || []).length;
-    var c0 = $('#count-inbox'), c1 = $('#count-today'), c2 = $('#count-pool');
+    var trashCount = (Store.data.trash || []).length;
+    var c0 = $('#count-inbox'), c1 = $('#count-today'), c2 = $('#count-pool'), c3 = $('#count-trash');
     if (c0) c0.textContent = icount ? String(icount) : '';
     if (c1) c1.textContent = tcount ? String(tcount) : '';
     if (c2) c2.textContent = pcount ? String(pcount) : '';
+    if (c3) c3.textContent = trashCount ? String(trashCount) : '';
     var fabCount = $('#fab-count');
     if (fabCount) {
       fabCount.textContent = icount ? String(icount) : '';
@@ -952,6 +966,7 @@
     else if (route === 'projects') view.innerHTML = viewProjects();
     else if (route === 'matrix') view.innerHTML = viewMatrix();
     else if (route === 'review') view.innerHTML = viewReview();
+    else if (route === 'trash') view.innerHTML = viewTrash();
     else if (route === 'about') view.innerHTML = viewAbout();
     else view.innerHTML = viewToday();
     updateSidebar();
@@ -1300,7 +1315,7 @@
     all.sort(function (a, b) { return a.plannedEnd.localeCompare(b.plannedEnd); });
     var rows = all.map(function (t) {
       var project = Store.project(t.projectId);
-      return '<div class="list-row">' +
+      return '<div class="list-row" data-ctx-task="' + t.id + '">' +
         '<span class="l-title ddl-open" data-action="open-task" data-id="' + t.id + '">' + esc(t.title) + '</span>' +
         '<span class="l-side">' + esc(project ? project.short : '') + '</span>' +
         ddlBadge(t) + statusChip(t.status) +
@@ -1508,7 +1523,7 @@
         ? '<button type="button" class="btn btn-icon" data-action="add-history-to-today" data-id="' + t.id + '" data-tip="加入今日工作台">' + icon('calendar-plus') + '</button>'
         : '') +
       '<button type="button" class="btn btn-icon" data-action="remove-from-day" data-id="' + t.id + '" data-date="' + ui.date + '" data-tip="' + removeTip + '">' + icon('x') + '</button>';
-    return '<tr class="' + (done ? 'row-done' : '') + '">' +
+    return '<tr class="' + (done ? 'row-done' : '') + '" data-ctx-task="' + t.id + '">' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' + sourceBadge(entry.item.source) + recurrenceBadge(t) + taskDueBadge(t) +
@@ -1639,7 +1654,7 @@
         '</aside>' +
         '<section class="card project-panel">' +
           '<div class="pp-head">' +
-            '<div class="pp-title"><div class="pp-eyebrow">' + (project.inbox ? '空项目' : '项目') + ' · ' + esc(project.createdAt) + ' 创建</div>' +
+            '<div class="pp-title"' + (project.inbox ? '' : ' data-ctx-project="' + project.id + '"') + '><div class="pp-eyebrow">' + (project.inbox ? '空项目' : '项目') + ' · ' + esc(project.createdAt) + ' 创建</div>' +
               '<h2 data-project-title="' + project.id + '">' + esc(project.title) + '</h2>' +
               '<div class="pp-meta">' +
                 (project.plannedStart ? '<span>计划 ' + fmtShort(project.plannedStart) + ' 开始</span>' : '') +
@@ -1786,7 +1801,7 @@
       : '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日计划">' + icon('calendar-plus') + '</button>' +
         '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>') +
       '<button type="button" class="btn btn-icon" data-action="open-task" data-id="' + t.id + '" data-tip="打开详情">' + icon('arrow-right') + '</button>';
-    return '<tr class="' + (done ? 'row-done' : '') + '">' +
+    return '<tr class="' + (done ? 'row-done' : '') + '" data-ctx-task="' + t.id + '">' +
       '<td class="cell-task"><div class="task-main" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
         '<div class="task-meta">' + taskDueBadge(t) + (t.notes ? '<span class="task-note">' + esc(firstLine(t.notes)) + '</span>' : '') + '</div>' +
@@ -1950,6 +1965,7 @@
     }
     var st = Store.projectStats(p.id);
     return '<button type="button" class="project-item' + (p.id === ui.projectId ? ' active' : '') + (p.inbox ? ' inbox' : '') + '"' +
+      (p.inbox ? '' : ' data-ctx-project="' + p.id + '"') +
       ' draggable="true" data-drag-project="' + p.id + '" data-drop="project" data-project-id="' + p.id + '" data-action="select-project" data-id="' + p.id + '">' +
       '<div class="pi-top"><span class="pi-title" data-project-short="' + p.id + '">' + esc(p.short || p.title) + '</span>' +
         (p.inbox ? '<span class="badge badge-soft">空项目</span>' : '<span class="pi-dot st-' + p.status + '" data-tip="项目状态：' + STATUS[p.status].label + '"></span>') +
@@ -1972,7 +1988,7 @@
       actions = '<button type="button" class="btn btn-icon" data-action="add-to-day" data-id="' + t.id + '" data-tip="加入今日计划">' + icon('calendar-plus') + '</button>' +
         '<button type="button" class="btn btn-icon" data-action="complete-task" data-id="' + t.id + '" data-tip="标记完成">' + icon('check') + '</button>';
     }
-    return '<tr class="' + (done ? 'row-done' : '') + (selected ? ' is-selected' : '') + '">' +
+    return '<tr class="' + (done ? 'row-done' : '') + (selected ? ' is-selected' : '') + '" data-ctx-task="' + t.id + '">' +
       '<td class="cell-check"><input type="checkbox" class="row-check" data-check-id="' + t.id + '"' + (selected ? ' checked' : '') + ' aria-label="选择任务"></td>' +
       '<td class="cell-task"><div class="task-main" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<div class="task-title" data-task-title="' + t.id + '">' + esc(t.title) + '</div>' +
@@ -2108,7 +2124,7 @@
       '<div class="m-list">' +
         (shown.length ? shown.map(function (t) {
           var project = Store.project(t.projectId);
-          return '<div class="m-row" draggable="true" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '" data-tip="拖拽到其他象限可修改重要/紧急">' +
+          return '<div class="m-row" draggable="true" data-ctx-task="' + t.id + '" data-drag-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '" data-tip="拖拽到其他象限可修改重要/紧急">' +
             '<div class="m-body"><div class="m-title">' + esc(t.title) + '</div>' +
               '<div class="m-meta">' + projectLink(project) + respTag(t.monkey) +
                 '<span>优先级 · ' + PRIORITY_LABEL[t.priority] + '</span>' + taskDueBadge(t) +
@@ -2203,7 +2219,7 @@
       if (!list.length) return '<div class="m-empty">' + emptyText + '</div>';
       return '<div class="list-plain">' + list.map(function (t) {
         var project = Store.project(t.projectId);
-        return '<div class="list-row" data-action="open-task" data-id="' + t.id + '">' +
+        return '<div class="list-row" data-ctx-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
           '<span class="l-title">' + esc(t.title) + '</span>' +
           (showResp ? respTag(t.monkey) : '') +
           '<span class="l-side">' + esc(project ? project.short : '') + ' · ' + statusChip(t.status) + '</span></div>';
@@ -2277,6 +2293,77 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * 页面：垃圾箱
+   * ------------------------------------------------------------------ */
+  function trashEntryTitle(entry) {
+    if (entry.kind === 'project') return entry.project ? entry.project.title : '未命名项目';
+    return entry.tasks && entry.tasks[0] ? entry.tasks[0].title : '未命名任务';
+  }
+
+  function trashProjectLabel(task) {
+    var project = Store.project(task.projectId);
+    if (project) return project.short || project.title;
+    var entry = (Store.data.trash || []).filter(function (e) {
+      return e.kind === 'project' && e.project && e.project.id === task.projectId;
+    })[0];
+    return entry ? entry.project.title : '原项目已删除';
+  }
+
+  function trashEntryRow(entry) {
+    var isProject = entry.kind === 'project';
+    var title = trashEntryTitle(entry);
+    var meta = '';
+    if (isProject) {
+      var count = (entry.tasks || []).length;
+      meta = '<span class="badge badge-soft">项目</span>' +
+        '<span class="muted">' + count + ' 条行动项</span>' +
+        (entry.project && entry.project.notes ? '<span class="task-note">' + esc(firstLine(entry.project.notes)) + '</span>' : '');
+    } else {
+      var task = (entry.tasks || [])[0] || {};
+      var rec = recurrenceBadge(task);
+      meta = '<span class="badge badge-soft">任务</span>' +
+        (rec || '') +
+        '<span class="task-note">' + esc(trashProjectLabel(task)) + '</span>' +
+        (task.notes ? '<span class="task-note">' + esc(firstLine(task.notes)) + '</span>' : '');
+    }
+    return '<tr>' +
+      '<td class="cell-task"><div class="task-main" style="cursor:default">' +
+        '<div class="task-title">' + esc(title) + '</div>' +
+        '<div class="task-meta">' + meta + '</div>' +
+      '</div></td>' +
+      '<td class="cell-date">' + esc(entry.deletedAt || '—') + '</td>' +
+      '<td class="cell-actions">' +
+        '<button type="button" class="btn btn-sm" data-action="trash-restore" data-id="' + entry.id + '" data-tip="恢复到原位置">' + icon('rotate') + ' 恢复</button>' +
+        '<button type="button" class="btn btn-sm btn-danger" data-action="trash-purge" data-id="' + entry.id + '" data-tip="永久删除，无法恢复">' + icon('trash') + ' 永久删除</button>' +
+      '</td>' +
+    '</tr>';
+  }
+
+  function viewTrash() {
+    var entries = (Store.data.trash || []).slice().sort(function (a, b) {
+      return String(b.deletedAt || '').localeCompare(String(a.deletedAt || ''));
+    });
+    var rows = entries.map(trashEntryRow).join('');
+    var body = rows || '<tr><td colspan="3"><div class="empty">' + icon('trash') +
+      '<p>垃圾箱是空的。删除的项目和任务会先来到这里，可随时恢复。</p></div></td></tr>';
+    return '' +
+      '<div class="page-head">' +
+        '<div class="page-title"><h1>垃圾箱</h1>' +
+          '<p>已删除的项目和任务会保留在这里；恢复会回到原来的项目 / 日期记录，永久删除后无法找回。</p></div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn btn-danger" data-action="empty-trash"' + (entries.length ? '' : ' disabled') + '>' + icon('trash') + ' 清空垃圾箱</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card table-card">' +
+        '<div class="table-scroll"><table class="grid">' +
+          '<thead><tr><th>已删除内容</th><th style="width:150px">删除时间</th><th style="width:220px"></th></tr></thead>' +
+          '<tbody>' + body + '</tbody>' +
+        '</table></div>' +
+        (entries.length ? '<div class="table-foot"><span>共 ' + entries.length + ' 项</span><span>右键项目或任务也可以直接移到垃圾箱</span></div>' : '') +
+      '</div>';
+  }
+
+  /* ------------------------------------------------------------------ *
    * 页面：帮助与说明
    * ------------------------------------------------------------------ */
   function viewAbout() {
@@ -2306,6 +2393,7 @@
         '<li><b>历史日期：</b>切换到过去的日期后，未完成任务可在行尾点「加入今日」，也可以点顶部「全部加入今日」。</li>' +
         '<li><b>自动保存：</b>任务 / 项目详情侧边栏、收集项和周期模板编辑的修改会自动保存，直接关闭即可。</li>' +
         '<li><b>复盘：</b>看近 7 天完成、来源构成、项目耗时、阻塞 / 跟进 / 协助任务。</li>' +
+        '<li><b>删除与垃圾箱：</b>在项目卡片、项目标题或任务行上点右键选择删除；删除的内容先进入「垃圾箱」，可恢复、永久删除或清空。删除项目会连同其行动项与当日计划记录一起归档。</li>' +
       '</ol></div>' +
 
       '<div class="two-col">' +
@@ -2330,6 +2418,7 @@
       '<div class="two-col">' +
         '<div class="card light"><h3>快捷键</h3>' +
           '<p><code>N</code> 收集到工作收集箱</p>' +
+          '<p><code>Ctrl / ⌘ + F</code> 当前页面内查找：Enter 下一个，Shift+Enter 上一个，Esc 关闭</p>' +
           '<p><code>Esc</code> 关闭弹层 / 抽屉</p>' +
           '<p><code>/</code> 在项目页聚焦搜索</p>' +
           '<p>快速录入框内 <code>Enter</code> 连续创建</p>' +
@@ -2356,6 +2445,11 @@
         '<p>与普通任务的「重复」区别：普通任务重复是完成当次后生成下一次；周期模板是每天自动铺任务，适合固定日程。</p>' +
       '</div>' +
 
+      '<div class="card light"><h3>删除与垃圾箱</h3>' +
+        '<p>在项目列表的项目卡片或项目页标题上点右键，选择「删除项目」；在任务行、四象限卡片或复盘清单上点右键，选择「删除任务」。系统项目「独立任务」「周期性任务」不可删除。</p>' +
+        '<p>删除的内容先进入侧边栏「垃圾箱」，可查看、恢复、永久删除或清空；恢复会把项目 / 任务放回原位置，并按原日期还原当日计划记录。删除项目会连同行动项与当日计划记录一起归档，恢复时一并还原；清空垃圾箱后无法恢复。</p>' +
+      '</div>' +
+
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
         '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。修改任务属性时不会立即重排当前列表，点击表头、切换日期或重新进入页面后恢复排序。表头下方还可按项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时筛选，工作项列头顶可点「清除筛选」。</p>' +
@@ -2371,7 +2465,7 @@
       '</div>' +
 
       '<div class="card light"><h3>关于</h3>' +
-        '<p>GTD 工作台 本地版 v0.1 · FastAPI + SQLite + pywebview。</p>' +
+        '<p>GTD 工作台 ' + (APP_INFO.version ? 'v' + esc(APP_INFO.version) + ' · ' : '') + 'FastAPI + SQLite + pywebview。</p>' +
         '<p>交互设计基线保留在仓库 <code>demo/</code>，正式应用在 <code>app/</code>；Windows 便携版和 Android 在 macOS 验收之后再做。</p>' +
       '</div>' +
     '</div>';
@@ -2549,6 +2643,13 @@
         var exists = Store.data.tasks.some(function (t) {
           return t.recurringId === tpl.id && t.generatedDate === date;
         });
+        if (!exists) {
+          exists = (Store.data.trash || []).some(function (entry) {
+            return (entry.tasks || []).some(function (t) {
+              return t.recurringId === tpl.id && t.generatedDate === date;
+            });
+          });
+        }
         if (exists) continue;
         var task = newTaskRecord({
           projectId: RECURRING_PROJECT_ID,
@@ -3016,7 +3117,7 @@
    * 确认弹窗
    * ------------------------------------------------------------------ */
   var pendingConfirm = null;
-  function confirmDialog(title, desc, confirmLabel, onConfirm) {
+  function confirmDialog(title, desc, confirmLabel, onConfirm, danger) {
     pendingConfirm = onConfirm;
     openModal(
       '<div class="modal-head"><div style="flex:1"><h2>' + esc(title) + '</h2><p>' + esc(desc) + '</p></div>' +
@@ -3024,9 +3125,233 @@
       '<div class="modal-body"><p class="muted" style="margin:0;font-size:12.5px">' + esc(desc) + '</p></div>' +
       '<div class="modal-foot"><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">取消</button>' +
-        '<button type="button" class="btn btn-primary" data-action="confirm-pending">' + esc(confirmLabel) + '</button>' +
+        '<button type="button" class="btn ' + (danger ? 'btn-danger' : 'btn-primary') + '" data-action="confirm-pending">' + esc(confirmLabel) + '</button>' +
       '</div>'
     );
+  }
+
+  function findTrashEntry(id) {
+    return (Store.data.trash || []).filter(function (entry) { return entry.id === id; })[0] || null;
+  }
+
+  function detachDayItemsForTasks(taskIds) {
+    var removed = [];
+    Object.keys(Store.data.days).forEach(function (date) {
+      var day = Store.data.days[date];
+      if (!day || !Array.isArray(day.items)) return;
+      day.items = day.items.filter(function (item) {
+        if (taskIds[item.taskId]) {
+          removed.push({ date: date, item: item });
+          return false;
+        }
+        return true;
+      });
+    });
+    return removed;
+  }
+
+  function moveTaskToTrash(taskId) {
+    var task = Store.task(taskId);
+    if (!task) return null;
+    if (ui.drawerTask === taskId) closeDrawer();
+    Store.data.tasks = Store.data.tasks.filter(function (t) { return t.id !== taskId; });
+    var ids = {};
+    ids[taskId] = true;
+    var entry = {
+      id: uid('trash'),
+      kind: 'task',
+      deletedAt: nowStamp(),
+      project: null,
+      tasks: [task],
+      dayItems: detachDayItemsForTasks(ids)
+    };
+    Store.data.trash = Store.data.trash || [];
+    Store.data.trash.unshift(entry);
+    delete ui.selected[taskId];
+    return entry;
+  }
+
+  function confirmDeleteTask(taskId) {
+    var task = Store.task(taskId);
+    if (!task) return;
+    closePopover();
+    confirmDialog('删除这个任务？', '「' + task.title + '」会移到垃圾箱，可在垃圾箱中恢复或永久删除。', '移到垃圾箱', function () {
+      if (!moveTaskToTrash(taskId)) return;
+      Store.save();
+      render();
+      toast('任务已移到垃圾箱');
+    });
+  }
+
+  function moveProjectToTrash(projectId) {
+    var project = Store.project(projectId);
+    if (!project) return null;
+    if (project.inbox || project.id === RECURRING_PROJECT_ID) return null;
+    var openTask = ui.drawerTask ? Store.task(ui.drawerTask) : null;
+    if (ui.drawerProject === projectId || (openTask && openTask.projectId === projectId)) {
+      closeDrawer();
+    }
+    var tasks = Store.tasksOfProject(projectId).slice();
+    var ids = {};
+    tasks.forEach(function (t) { ids[t.id] = true; });
+    Store.data.projects = Store.data.projects.filter(function (p) { return p.id !== projectId; });
+    Store.data.tasks = Store.data.tasks.filter(function (t) { return t.projectId !== projectId; });
+    var entry = {
+      id: uid('trash'),
+      kind: 'project',
+      deletedAt: nowStamp(),
+      project: project,
+      tasks: tasks,
+      dayItems: detachDayItemsForTasks(ids)
+    };
+    Store.data.trash = Store.data.trash || [];
+    Store.data.trash.unshift(entry);
+    if (ui.projectId === projectId) ui.projectId = 'inbox';
+    if (quick().projectId === projectId) quick().projectId = 'inbox';
+    Object.keys(ids).forEach(function (id) { delete ui.selected[id]; });
+    return entry;
+  }
+
+  function confirmDeleteProject(projectId) {
+    var project = Store.project(projectId);
+    if (!project) return;
+    if (project.inbox || project.id === RECURRING_PROJECT_ID) {
+      toast('「独立任务」和「周期性任务」是系统项目，不能删除');
+      return;
+    }
+    closePopover();
+    var count = Store.tasksOfProject(projectId).length;
+    confirmDialog('删除这个项目？',
+      '「' + project.title + '」' + (count ? '及其中 ' + count + ' 条行动项' : '') + '会移到垃圾箱，可在垃圾箱中恢复或永久删除。',
+      '移到垃圾箱', function () {
+        if (!moveProjectToTrash(projectId)) return;
+        Store.save();
+        render();
+        toast('项目已移到垃圾箱');
+      });
+  }
+
+  function newUniqueId(prefix, used) {
+    var id = uid(prefix);
+    while (used[id]) id = uid(prefix);
+    used[id] = true;
+    return id;
+  }
+
+  function restoreTrashDayItems(entry, taskIdMap) {
+    (entry.dayItems || []).forEach(function (ref) {
+      var mappedId = taskIdMap[ref.item.taskId] || ref.item.taskId;
+      if (mappedId !== ref.item.taskId) ref.item.taskId = mappedId;
+      var day = Store.day(ref.date, true);
+      day.items.push(ref.item);
+    });
+  }
+
+  function restoreTrashEntry(entryId) {
+    var entry = findTrashEntry(entryId);
+    if (!entry) return;
+    var activeTaskIds = {};
+    Store.data.tasks.forEach(function (t) { activeTaskIds[t.id] = true; });
+    var taskIdMap = {};
+    if (entry.kind === 'task') {
+      var task = (entry.tasks || [])[0];
+      if (!task) return;
+      if (!Store.project(task.projectId)) {
+        var projectInTrash = (Store.data.trash || []).some(function (e) {
+          return e.id !== entryId && e.kind === 'project' && e.project && e.project.id === task.projectId;
+        });
+        toast(projectInTrash ? '原项目仍在垃圾箱，请先恢复项目' : '原项目已永久删除，无法恢复该任务');
+        return;
+      }
+      if (activeTaskIds[task.id]) {
+        var oldTaskId = task.id;
+        task.id = newUniqueId('t', activeTaskIds);
+        taskIdMap[oldTaskId] = task.id;
+      }
+      Store.data.tasks.unshift(task);
+      restoreTrashDayItems(entry, taskIdMap);
+    } else {
+      var project = entry.project;
+      if (!project) return;
+      var activeProjectIds = {};
+      Store.data.projects.forEach(function (p) { activeProjectIds[p.id] = true; });
+      if (activeProjectIds[project.id]) project.id = newUniqueId('p', activeProjectIds);
+      (entry.tasks || []).forEach(function (t) {
+        t.projectId = project.id;
+        if (activeTaskIds[t.id]) {
+          var oldId = t.id;
+          t.id = newUniqueId('t', activeTaskIds);
+          taskIdMap[oldId] = t.id;
+        } else {
+          activeTaskIds[t.id] = true;
+        }
+      });
+      Store.data.projects.push(project);
+      (entry.tasks || []).forEach(function (t) { Store.data.tasks.push(t); });
+      restoreTrashDayItems(entry, taskIdMap);
+    }
+    Store.data.trash = (Store.data.trash || []).filter(function (e) { return e.id !== entryId; });
+    Store.save();
+    render();
+    toast('已恢复到原位置');
+  }
+
+  function purgeTrashEntry(entryId) {
+    Store.data.trash = (Store.data.trash || []).filter(function (e) { return e.id !== entryId; });
+    Store.save();
+    render();
+    toast('已永久删除');
+  }
+
+  function confirmPurgeTrashEntry(entryId) {
+    var entry = findTrashEntry(entryId);
+    if (!entry) return;
+    confirmDialog('永久删除「' + trashEntryTitle(entry) + '」？', '永久删除后无法恢复，也不会出现在垃圾箱中。', '永久删除', function () {
+      purgeTrashEntry(entryId);
+    }, true);
+  }
+
+  function confirmEmptyTrash() {
+    if (!(Store.data.trash || []).length) { toast('垃圾箱已经是空的'); return; }
+    confirmDialog('清空垃圾箱？', '垃圾箱里的所有内容都会被永久删除，无法恢复。', '永久删除全部', function () {
+      Store.data.trash = [];
+      Store.save();
+      render();
+      toast('垃圾箱已清空');
+    }, true);
+  }
+
+  function openContextMenu(kind, id, x, y) {
+    closePopover();
+    var isTask = kind === 'task';
+    var menu = document.createElement('div');
+    menu.className = 'ctx-menu';
+    menu.setAttribute('data-popover', 'ctx');
+    menu.innerHTML =
+      '<button type="button" data-action="' + (isTask ? 'ctx-open-task' : 'ctx-open-project') + '" data-id="' + esc(id) + '">' +
+        icon(isTask ? 'arrow-right' : 'edit') + '<span>' + (isTask ? '打开任务详情' : '编辑项目') + '</span></button>' +
+      '<div class="ctx-sep"></div>' +
+      '<button type="button" class="danger" data-action="' + (isTask ? 'ctx-delete-task' : 'ctx-delete-project') + '" data-id="' + esc(id) + '">' +
+        icon('trash') + '<span>' + (isTask ? '删除任务' : '删除项目') + '</span></button>';
+    document.body.appendChild(menu);
+    var rect = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8)) + 'px';
+  }
+
+  function onDocContextMenu(e) {
+    if (e.target.closest('input, textarea, select')) return;
+    var taskEl = e.target.closest('[data-ctx-task]');
+    var projectEl = taskEl ? null : e.target.closest('[data-ctx-project]');
+    if (!taskEl && !projectEl) return;
+    e.preventDefault();
+    if (taskEl) {
+      var taskId = taskEl.getAttribute('data-ctx-task');
+      if (Store.task(taskId)) openContextMenu('task', taskId, e.clientX, e.clientY);
+    } else {
+      var projectId = projectEl.getAttribute('data-ctx-project');
+      if (Store.project(projectId)) openContextMenu('project', projectId, e.clientX, e.clientY);
+    }
   }
 
   function convertTaskToProject() {
@@ -4077,7 +4402,7 @@
     list.sort(function (a, b) { return a.priority - b.priority; });
     var rows = list.map(function (t) {
       var project = Store.project(t.projectId);
-      return '<div class="list-row" data-action="open-task" data-id="' + t.id + '">' +
+      return '<div class="list-row" data-ctx-task="' + t.id + '" data-action="open-task" data-id="' + t.id + '">' +
         '<span class="l-title">' + esc(t.title) + '</span>' +
         respTag(t.monkey) +
         '<span class="l-side">' + esc(project ? project.short : '') + ' · ' + statusChip(t.status) + '</span>' +
@@ -4292,6 +4617,533 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * 页面内查找（Ctrl / ⌘ + F）
+   * ------------------------------------------------------------------ */
+  var FIND_BAR_ID = 'gtd-find-bar';
+  var FIND_MATCH_HIGHLIGHT = 'gtd-find-matches';
+  var FIND_CURRENT_HIGHLIGHT = 'gtd-find-current';
+  // 查找只覆盖当前页面真正可见的文本；自己查找条、提示与临时浮层不参与。
+  var FIND_EXCLUDE_SELECTOR = '#' + FIND_BAR_ID + ', script, style, noscript, template, select, textarea, option, .toast-root, .tooltip, .ctx-menu, [data-popover]';
+  var findState = {
+    open: false,
+    bar: null,
+    input: null,
+    count: null,
+    prevBtn: null,
+    nextBtn: null,
+    query: '',
+    mode: '',
+    ranges: [],
+    marks: [],
+    total: 0,
+    index: -1,
+    observer: null,
+    refreshTimer: null,
+    previousFocus: null,
+    composing: false
+  };
+
+  function isFindShortcut(e) {
+    return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
+      String(e.key || '').toLowerCase() === 'f';
+  }
+
+  function findHighlightsAvailable() {
+    return !!(window.CSS && CSS.highlights && typeof window.Highlight === 'function');
+  }
+
+  function ensureFindBar() {
+    if (findState.bar && document.body.contains(findState.bar)) return findState.bar;
+    var bar = document.createElement('div');
+    bar.id = FIND_BAR_ID;
+    bar.className = 'find-bar';
+    bar.setAttribute('role', 'search');
+    bar.setAttribute('aria-label', '页面内查找');
+    bar.hidden = true;
+    bar.innerHTML =
+      '<span class="find-lead">' + icon('search') + '</span>' +
+      '<input type="text" id="gtd-find-input" class="find-input" placeholder="在页面中查找" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="查找关键字">' +
+      '<span class="find-count" id="gtd-find-count" aria-live="polite"></span>' +
+      '<button type="button" class="find-btn" id="gtd-find-prev" aria-label="上一个匹配" data-tip="上一个（Shift + Enter）">' + icon('chevron-left') + '</button>' +
+      '<button type="button" class="find-btn" id="gtd-find-next" aria-label="下一个匹配" data-tip="下一个（Enter）">' + icon('chevron-right') + '</button>' +
+      '<button type="button" class="find-btn find-close" id="gtd-find-close" aria-label="关闭查找" data-tip="关闭（Esc）">' + icon('x') + '</button>';
+    document.body.appendChild(bar);
+    findState.bar = bar;
+    findState.input = $('#gtd-find-input', bar);
+    findState.count = $('#gtd-find-count', bar);
+    findState.prevBtn = $('#gtd-find-prev', bar);
+    findState.nextBtn = $('#gtd-find-next', bar);
+    var input = findState.input;
+    input.addEventListener('input', function (e) {
+      if (findState.composing || (e && e.isComposing)) return;
+      runFind(input.value, false);
+    });
+    input.addEventListener('compositionstart', function () { findState.composing = true; });
+    input.addEventListener('compositionend', function () {
+      findState.composing = false;
+      runFind(input.value, false);
+    });
+    findState.prevBtn.addEventListener('click', function () { stepFind(-1); });
+    findState.nextBtn.addEventListener('click', function () { stepFind(1); });
+    $('#gtd-find-close', bar).addEventListener('click', closeFindBar);
+    // 点击查找条按钮时保持输入框焦点，方便继续按 Enter / Shift+Enter。
+    $$('.find-btn', bar).forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    });
+    return bar;
+  }
+
+  function selectedFindText() {
+    var active = document.activeElement;
+    if (active && active.tagName && /^(INPUT|TEXTAREA)$/i.test(active.tagName)) return '';
+    if (!window.getSelection) return '';
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return '';
+    var text = String(sel.toString() || '');
+    if (!text || /[\r\n]/.test(text) || text.length > 120) return '';
+    var node = sel.getRangeAt(0).startContainer;
+    var el = node.nodeType === 1 ? node : node.parentElement;
+    if (el && el.closest && el.closest('#' + FIND_BAR_ID)) return '';
+    return text.trim();
+  }
+
+  function clearFindCssHighlights() {
+    if (window.CSS && CSS.highlights) {
+      CSS.highlights.delete(FIND_MATCH_HIGHLIGHT);
+      CSS.highlights.delete(FIND_CURRENT_HIGHLIGHT);
+    }
+  }
+
+  function clearFindMarks() {
+    var marks = findState.marks || [];
+    var parents = [];
+    for (var i = 0; i < marks.length; i++) {
+      var mark = marks[i];
+      if (!mark || !mark.parentNode) continue;
+      var parent = mark.parentNode;
+      parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+      if (parents.indexOf(parent) === -1) parents.push(parent);
+    }
+    for (var j = 0; j < parents.length; j++) parents[j].normalize();
+    findState.marks = [];
+  }
+
+  function clearFindHighlights() {
+    clearFindCssHighlights();
+    clearFindMarks();
+    findState.mode = '';
+    findState.total = 0;
+  }
+
+  function observeFindDom() {
+    if (!window.MutationObserver) return;
+    if (!findState.observer) {
+      findState.observer = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          if (findMutationRelevant(mutations[i])) {
+            scheduleFindRefresh();
+            return;
+          }
+        }
+      });
+    }
+    findState.observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'hidden']
+    });
+  }
+
+  function pauseFindObserver() {
+    if (findState.observer) findState.observer.disconnect();
+  }
+
+  function resumeFindObserver() {
+    if (findState.observer && findState.open && document.body) {
+      findState.observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden']
+      });
+    }
+  }
+
+  function findNodeExcluded(node) {
+    var el = node && node.nodeType === 1 ? node : (node && node.parentElement) || null;
+    return !!(el && el.closest && el.closest(FIND_EXCLUDE_SELECTOR));
+  }
+
+  function findMutationRelevant(mutation) {
+    var target = mutation.target;
+    var targetEl = target && target.nodeType === 1 ? target : (target && target.parentElement) || null;
+    if (targetEl && targetEl.closest && targetEl.closest('#' + FIND_BAR_ID + ', .toast-root, .tooltip, .ctx-menu, [data-popover]')) {
+      return false;
+    }
+    if (mutation.type === 'attributes' && (target === document.body || target === document.documentElement)) {
+      return false;
+    }
+    if (mutation.type === 'childList') {
+      var nodes = Array.prototype.slice.call(mutation.addedNodes)
+        .concat(Array.prototype.slice.call(mutation.removedNodes));
+      for (var i = 0; i < nodes.length; i++) {
+        if (!findNodeExcluded(nodes[i])) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  function scheduleFindRefresh() {
+    if (!findState.open) return;
+    if (findState.refreshTimer) clearTimeout(findState.refreshTimer);
+    findState.refreshTimer = setTimeout(function () {
+      findState.refreshTimer = null;
+      if (!findState.open || !findState.input) return;
+      runFind(findState.input.value, true, { scroll: false });
+    }, 90);
+  }
+
+  function findElementVisible(el, cache) {
+    var chain = [];
+    var cur = el;
+    var cached;
+    while (cur) {
+      if (cache && cur.nodeType === 1) {
+        cached = cache.get(cur);
+        if (cached !== undefined) break;
+      }
+      if (cur.nodeType === 1) chain.push(cur);
+      cur = cur.parentElement;
+    }
+    var visible = cur ? cached : true;
+    if (visible) {
+      for (var i = 0; i < chain.length; i++) {
+        var style = window.getComputedStyle(chain[i]);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' ||
+            style.contentVisibility === 'hidden') {
+          visible = false;
+          break;
+        }
+      }
+    }
+    if (cache) {
+      for (var j = 0; j < chain.length; j++) cache.set(chain[j], visible);
+    }
+    return visible;
+  }
+
+  function escapeFindRegex(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function collectFindRanges(query) {
+    var ranges = [];
+    if (!query || !query.trim()) return ranges;
+    var pattern;
+    try {
+      pattern = new RegExp(escapeFindRegex(query), 'giu');
+    } catch (err) {
+      pattern = new RegExp(escapeFindRegex(query), 'gi');
+    }
+    var cache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var text = node.nodeValue;
+      if (!text || !text.trim()) continue;
+      var parent = node.parentElement;
+      if (!parent) continue;
+      if (parent.closest && parent.closest(FIND_EXCLUDE_SELECTOR)) continue;
+      if (!findElementVisible(parent, cache)) continue;
+      pattern.lastIndex = 0;
+      var match;
+      while ((match = pattern.exec(text))) {
+        if (!match[0].length) { pattern.lastIndex += 1; continue; }
+        var range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        ranges.push(range);
+      }
+    }
+    return ranges;
+  }
+
+  function wrapFindRanges(ranges) {
+    var groups = [];
+    var groupByNode = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+    for (var i = 0; i < ranges.length; i++) {
+      var range = ranges[i];
+      var node = range.startContainer;
+      if (!node || node.nodeType !== 3) continue;
+      var group = groupByNode ? groupByNode.get(node) : null;
+      if (!group) {
+        group = { node: node, items: [] };
+        if (groupByNode) groupByNode.set(node, group);
+        groups.push(group);
+      }
+      group.items.push({ start: range.startOffset, end: range.endOffset, index: i });
+    }
+    var marks = new Array(ranges.length);
+    for (var g = 0; g < groups.length; g++) {
+      var entry = groups[g];
+      var textNode = entry.node;
+      var parent = textNode.parentNode;
+      if (!parent) continue;
+      var fullText = textNode.nodeValue || '';
+      var items = entry.items.slice().sort(function (a, b) { return a.start - b.start; });
+      var fragment = document.createDocumentFragment();
+      var cursor = 0;
+      for (var k = 0; k < items.length; k++) {
+        var item = items[k];
+        var start = Math.max(cursor, item.start);
+        var end = Math.max(start, item.end);
+        if (start > cursor) fragment.appendChild(document.createTextNode(fullText.slice(cursor, start)));
+        var mark = document.createElement('mark');
+        mark.className = 'find-hit';
+        mark.textContent = fullText.slice(start, end);
+        fragment.appendChild(mark);
+        marks[item.index] = mark;
+        cursor = end;
+      }
+      if (cursor < fullText.length) fragment.appendChild(document.createTextNode(fullText.slice(cursor)));
+      parent.replaceChild(fragment, textNode);
+    }
+    return marks;
+  }
+
+  function paintFindHighlights() {
+    if (findState.mode === 'css') {
+      var all = new Highlight();
+      var current = null;
+      for (var i = 0; i < findState.ranges.length; i++) {
+        if (i === findState.index) current = findState.ranges[i];
+        else all.add(findState.ranges[i]);
+      }
+      if (findState.total) CSS.highlights.set(FIND_MATCH_HIGHLIGHT, all);
+      else CSS.highlights.delete(FIND_MATCH_HIGHLIGHT);
+      if (current) {
+        var one = new Highlight();
+        one.add(current);
+        CSS.highlights.set(FIND_CURRENT_HIGHLIGHT, one);
+      } else {
+        CSS.highlights.delete(FIND_CURRENT_HIGHLIGHT);
+      }
+      return;
+    }
+    if (findState.mode === 'marks') {
+      for (var j = 0; j < findState.marks.length; j++) {
+        var mark = findState.marks[j];
+        if (!mark) continue;
+        if (j === findState.index) mark.classList.add('find-current');
+        else mark.classList.remove('find-current');
+      }
+    }
+  }
+
+  function pickInitialFindIndex(ranges) {
+    if (!ranges.length) return -1;
+    var viewportTop = 0;
+    var viewportBottom = window.innerHeight;
+    for (var i = 0; i < ranges.length; i++) {
+      var rect = ranges[i].getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) continue;
+      if (rect.bottom >= viewportTop && rect.top <= viewportBottom) return i;
+      if (rect.top > viewportBottom) return i;
+    }
+    return 0;
+  }
+
+  function findScrollableAncestor(el) {
+    var cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (cur.nodeType === 1) {
+        var style = window.getComputedStyle(cur);
+        if ((style.overflowY === 'auto' || style.overflowY === 'scroll' || style.overflowY === 'overlay') &&
+            cur.scrollHeight > cur.clientHeight + 1) {
+          return cur;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function scrollFindMatchIntoView() {
+    if (findState.index < 0) return;
+    var el = null;
+    var rect = null;
+    if (findState.mode === 'marks') {
+      el = findState.marks[findState.index] || null;
+      if (el && el.getBoundingClientRect) rect = el.getBoundingClientRect();
+    } else if (findState.mode === 'css') {
+      var range = findState.ranges[findState.index];
+      if (range) {
+        el = range.startContainer.parentElement;
+        rect = range.getBoundingClientRect();
+      }
+    }
+    if (!el) return;
+    if (!rect || (!rect.width && !rect.height)) {
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return;
+    }
+    var scroller = findScrollableAncestor(el);
+    if (scroller) {
+      var sr = scroller.getBoundingClientRect();
+      var pad = 12;
+      if (rect.top < sr.top + pad) scroller.scrollTop -= (sr.top + pad - rect.top);
+      else if (rect.bottom > sr.bottom - pad) scroller.scrollTop += (rect.bottom - (sr.bottom - pad));
+      return;
+    }
+    var topPad = 72;
+    var bottomPad = 24;
+    if (rect.top < topPad) window.scrollBy(0, rect.top - topPad);
+    else if (rect.bottom > window.innerHeight - bottomPad) {
+      window.scrollBy(0, rect.bottom - (window.innerHeight - bottomPad));
+    }
+  }
+
+  function updateFindUi() {
+    if (!findState.input || !findState.count || !findState.bar) return;
+    var hasQuery = !!findState.input.value.trim();
+    var total = findState.total;
+    if (!hasQuery || !total) {
+      findState.count.textContent = hasQuery ? '无结果' : '';
+      findState.bar.classList.toggle('no-result', hasQuery && !total);
+    } else {
+      findState.count.textContent = (findState.index + 1) + '/' + total;
+      findState.bar.classList.remove('no-result');
+    }
+    findState.prevBtn.disabled = !total;
+    findState.nextBtn.disabled = !total;
+  }
+
+  function runFind(query, keepIndex, opts) {
+    opts = opts || {};
+    query = query == null ? '' : String(query);
+    var previousIndex = findState.index;
+    var keep = !!(keepIndex && query === findState.query);
+    pauseFindObserver();
+    clearFindHighlights();
+    findState.query = query;
+    findState.ranges = [];
+    findState.index = -1;
+    if (query.trim()) {
+      var ranges = collectFindRanges(query);
+      findState.ranges = ranges;
+      findState.total = ranges.length;
+      if (findState.total) {
+        findState.index = keep && previousIndex >= 0
+          ? Math.min(previousIndex, findState.total - 1)
+          : pickInitialFindIndex(ranges);
+      }
+      if (findHighlightsAvailable()) {
+        findState.mode = 'css';
+        findState.marks = [];
+        paintFindHighlights();
+      } else {
+        findState.mode = 'marks';
+        findState.marks = wrapFindRanges(ranges);
+        paintFindHighlights();
+      }
+    }
+    resumeFindObserver();
+    updateFindUi();
+    if (opts.scroll !== false) scrollFindMatchIntoView();
+  }
+
+  function stepFind(delta) {
+    if (!findState.open || !findState.total) return;
+    var next = findState.index + delta;
+    if (next < 0) next = findState.total - 1;
+    if (next >= findState.total) next = 0;
+    findState.index = next;
+    paintFindHighlights();
+    updateFindUi();
+    scrollFindMatchIntoView();
+  }
+
+  function openFindBar() {
+    var bar = ensureFindBar();
+    var wasOpen = findState.open;
+    if (!wasOpen) {
+      findState.previousFocus = document.activeElement;
+      if (findState.previousFocus === document.body || findState.previousFocus === document.documentElement) {
+        findState.previousFocus = null;
+      }
+      if (findState.previousFocus && findState.previousFocus.closest &&
+          findState.previousFocus.closest('#' + FIND_BAR_ID)) {
+        findState.previousFocus = null;
+      }
+      var selected = selectedFindText();
+      if (selected) {
+        findState.input.value = selected;
+        findState.query = selected;
+      }
+    }
+    findState.open = true;
+    if (!wasOpen) observeFindDom();
+    bar.hidden = false;
+    if (!wasOpen || findState.input.value !== findState.query) {
+      runFind(findState.input.value, false);
+    } else if (!findState.total && findState.input.value) {
+      runFind(findState.input.value, true);
+    }
+    findState.input.focus();
+    try { findState.input.select(); } catch (err) { /* 忽略 */ }
+  }
+
+  function closeFindBar() {
+    if (!findState.open) return;
+    findState.open = false;
+    if (findState.refreshTimer) {
+      clearTimeout(findState.refreshTimer);
+      findState.refreshTimer = null;
+    }
+    pauseFindObserver();
+    clearFindHighlights();
+    findState.ranges = [];
+    findState.index = -1;
+    if (findState.bar) {
+      findState.bar.hidden = true;
+      findState.bar.classList.remove('no-result');
+    }
+    if (findState.count) findState.count.textContent = '';
+    var focusTarget = findState.previousFocus;
+    findState.previousFocus = null;
+    if (focusTarget && focusTarget !== document.body && document.contains(focusTarget) && focusTarget.focus) {
+      try { focusTarget.focus(); } catch (err) { /* 忽略 */ }
+    }
+  }
+
+  function onFindKeydownCapture(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (isFindShortcut(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openFindBar();
+      return;
+    }
+    if (!findState.open) return;
+    var target = e.target;
+    var el = target && target.nodeType === 1 ? target : (target && target.parentElement) || null;
+    if (!el || !el.closest || !el.closest('#' + FIND_BAR_ID)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeFindBar();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      stepFind(e.shiftKey ? -1 : 1);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
    * 事件
    * ------------------------------------------------------------------ */
   function onDocClick(e) {
@@ -4330,6 +5182,13 @@
       case 'inbox-project': convertInboxToProject(id); break;
       case 'inbox-edit': openInboxEdit(id); break;
       case 'inbox-delete': deleteInboxItem(id); break;
+      case 'ctx-open-task': closePopover(); openTaskDrawer(id); break;
+      case 'ctx-open-project': closePopover(); openProjectDrawer(id); break;
+      case 'ctx-delete-task': closePopover(); confirmDeleteTask(id); break;
+      case 'ctx-delete-project': closePopover(); confirmDeleteProject(id); break;
+      case 'trash-restore': restoreTrashEntry(id); break;
+      case 'trash-purge': confirmPurgeTrashEntry(id); break;
+      case 'empty-trash': confirmEmptyTrash(); break;
       case 'pick-pool': openPoolPicker(el.getAttribute('data-project') || null); break;
       case 'paste-import': openPasteImport(); break;
       case 'open-task':
@@ -4687,6 +5546,7 @@
       return;
     }
     if (e.key === 'Escape') {
+      if (findState.open) { closeFindBar(); return; }
       if ($$('[data-popover]').length) { closePopover(); return; }
       if (modalRoot.innerHTML) { closeModal(); return; }
       if (ui.drawerTask || ui.drawerProject) { closeDrawer(); return; }
@@ -4762,6 +5622,9 @@
       showLoadError(err);
       return;
     }
+    try {
+      applyAppVersion(await window.GTD_API.health());
+    } catch (err) { /* 版本号展示失败不影响使用 */ }
     if (!location.hash) history.replaceState(null, '', '#/today');
     $$('[data-icon]').forEach(function (el) { el.innerHTML = icon(el.getAttribute('data-icon')); });
     var resetBtn = document.getElementById('btn-reset');
@@ -4817,10 +5680,12 @@
       render();
     });
     document.addEventListener('click', onDocClick);
+    document.addEventListener('contextmenu', onDocContextMenu);
     document.addEventListener('change', onDocChange);
     document.addEventListener('input', onDocInput);
     document.addEventListener('compositionstart', onCompositionStart);
     document.addEventListener('compositionend', onCompositionEnd);
+    document.addEventListener('keydown', onFindKeydownCapture, true);
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('mouseover', onTipOver);
     document.addEventListener('mouseout', onTipOut);

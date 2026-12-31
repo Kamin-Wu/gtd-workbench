@@ -6,4 +6,4 @@ repository CHANGELOG. Use ``python scripts/version.py bump <part>`` from the
 the API, the UI and build artifacts stay in sync.
 """
 
-__version__ = "0.4.1"
+__version__ = "0.6.0"

@@ -171,7 +171,7 @@
     project: '项目', resp: '责任', quad: '四象限', time: '当日耗时'
   };
   var TODAY_FILTER_KEYS = ['project', 'resp', 'quad', 'prio', 'status', 'time'];
-  var PROJECT_FILTER_KEYS = ['resp', 'quad', 'prio', 'status'];
+  var PROJECT_FILTER_KEYS = ['resp', 'quad', 'prio', 'status', 'ddl'];
   var PROJECT_SORT_DEFAULT_DIR = {
     priority: 'asc', title: 'asc', resp: 'asc', quad: 'asc', status: 'asc', ddl: 'asc'
   };
@@ -607,6 +607,8 @@
   /* ------------------------------------------------------------------ *
    * 界面状态
    * ------------------------------------------------------------------ */
+  var filterOptionCache = {};
+
   var ui = {
     date: todayStr(),
     projectId: 'inbox',
@@ -616,13 +618,12 @@
     todayDir: 'asc',       // 今日排序方向：asc | desc
     todayOrderDate: null,  // 属性编辑后冻结当前日期列表顺序，避免行立即跳动
     todayOrderIds: null,
-    todayFilters: { project: '', resp: '', quad: '', prio: '', status: '', time: '' },
+    todayFilters: { project: [], resp: [], quad: [], prio: [], status: [], time: [] },
     projectSort: 'priority', // 项目任务排序：priority | status | ddl | title | resp | quad
     projectDir: 'asc',
     projectOrderProjectId: null,
     projectOrderIds: null,
-    projectFilters: { resp: '', quad: '', prio: '', status: '' },
-    projectDdl: 'all',     // 项目 DDL 筛选：all | overdue | today | soon
+    projectFilters: { resp: [], quad: [], prio: [], status: [], ddl: [] },
     hintClosed: false
   };
   function clearSelection() { ui.selected = {}; }
@@ -912,7 +913,77 @@
     ui.drawerProject = null;
     syncOverlayScrollLock();
   }
-  function closePopover() { $$('[data-popover]').forEach(function (el) { el.remove(); }); }
+  function closeFilterMenu() {
+    $$('.filter-menu[data-popover]').forEach(function (el) { el.remove(); });
+    $$('[data-action="open-filter-menu"][aria-expanded="true"]').forEach(function (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+  function closePopover() {
+    $$('[data-popover]').forEach(function (el) { el.remove(); });
+    $$('[data-action="open-filter-menu"][aria-expanded="true"]').forEach(function (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function positionFilterMenu(menu, trigger) {
+    if (!menu || !trigger) return;
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    var rect = trigger.getBoundingClientRect();
+    var box = menu.getBoundingClientRect();
+    var left = Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8));
+    var top = rect.bottom + 4;
+    if (top + box.height > window.innerHeight - 8) top = Math.max(8, rect.top - box.height - 4);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function syncOpenFilterMenu() {
+    var menu = $('.filter-menu[data-popover]');
+    if (!menu) return;
+    var kind = menu.getAttribute('data-filter-kind');
+    var key = menu.getAttribute('data-filter-key');
+    var trigger = $('[data-action="open-filter-menu"][data-filter-kind="' + kind + '"][data-filter-key="' + key + '"]');
+    if (!trigger) { menu.remove(); return; }
+    trigger.setAttribute('aria-expanded', 'true');
+    positionFilterMenu(menu, trigger);
+  }
+
+  function openFilterMenu(kind, key, trigger) {
+    closePopover();
+    var options = filterOptionCache[filterOptionCacheKey(kind, key)] || [];
+    var filters = kind === 'today' ? ui.todayFilters : ui.projectFilters;
+    var selected = filterSelected(filters, key);
+    var label = trigger.getAttribute('data-filter-label') || '';
+    var menu = document.createElement('div');
+    menu.className = 'filter-menu';
+    menu.setAttribute('data-popover', 'filter');
+    menu.setAttribute('data-filter-kind', kind);
+    menu.setAttribute('data-filter-key', key);
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', '筛选' + label);
+    menu.innerHTML =
+      '<div class="filter-menu-head"><b>' + esc(label) + '</b>' +
+        '<button type="button" class="filter-menu-clear" data-action="clear-filter-key" data-filter-kind="' + esc(kind) + '" data-filter-key="' + esc(key) + '">清空</button>' +
+      '</div>' +
+      '<div class="filter-menu-list">' +
+        (options.length ? options.map(function (opt) {
+          var value = String(opt.value);
+          return '<label class="filter-option"><input type="checkbox" data-filter-option data-filter-kind="' + esc(kind) +
+            '" data-filter-key="' + esc(key) + '" value="' + esc(value) + '"' + (selected.indexOf(value) !== -1 ? ' checked' : '') + '>' +
+            '<span class="filter-option-label">' + esc(opt.label) + '</span></label>';
+        }).join('') : '<div class="filter-menu-empty">暂无可选项</div>') +
+      '</div>' +
+      '<div class="filter-menu-foot"><span>可多选，同列任一命中即显示</span></div>';
+    document.body.appendChild(menu);
+    trigger.setAttribute('aria-expanded', 'true');
+    positionFilterMenu(menu, trigger);
+    var first = menu.querySelector('input[type="checkbox"]');
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (err) { /* 旧浏览器忽略 */ }
+    }
+  }
 
   function toast(msg) {
     var el = document.createElement('div');
@@ -970,6 +1041,7 @@
     else if (route === 'about') view.innerHTML = viewAbout();
     else view.innerHTML = viewToday();
     updateSidebar();
+    syncOpenFilterMenu();
     if (opts.focus) {
       var el = $(opts.focus);
       if (el && el.focus) {
@@ -1063,14 +1135,51 @@
     });
   }
 
+  function filterSelected(filters, key) {
+    var value = filters ? filters[key] : null;
+    if (Array.isArray(value)) return value;
+    return value ? [String(value)] : [];
+  }
+
+  function filterIncludes(filters, key, value) {
+    var list = filterSelected(filters, key);
+    if (!list.length) return true;
+    return list.indexOf(String(value == null ? '' : value)) !== -1;
+  }
+
+  function filterOptionCacheKey(kind, key) { return kind + ':' + key; }
+
+  function filterValueLabel(options, value) {
+    for (var i = 0; i < options.length; i += 1) {
+      if (String(options[i].value) === String(value)) return options[i].label;
+    }
+    return String(value);
+  }
+
+  function filterControl(kind, key, label, options, filters, allLabel) {
+    options = options || [];
+    filterOptionCache[filterOptionCacheKey(kind, key)] = options;
+    var selected = filterSelected(filters, key);
+    var labels = selected.map(function (value) { return filterValueLabel(options, value); });
+    var summary = !selected.length ? (allLabel || '全部') : labels.length === 1 ? labels[0] : '已选 ' + labels.length + ' 项';
+    var detail = !selected.length ? (allLabel || '全部') : labels.join('、');
+    return '<button type="button" class="filter-btn' + (selected.length ? ' is-active' : '') + '"' +
+      ' data-action="open-filter-menu" data-filter-kind="' + esc(kind) + '" data-filter-key="' + esc(key) + '"' +
+      ' data-filter-label="' + esc(label) + '" aria-haspopup="true" aria-expanded="false"' +
+      ' aria-label="筛选' + esc(label) + '（可多选）" title="' + esc(detail) + '">' +
+      '<span class="filter-btn-text">' + esc(summary) + '</span>' +
+      '<span class="filter-btn-caret" aria-hidden="true"></span>' +
+    '</button>';
+  }
+
   function clearTodayFilters() {
-    ui.todayFilters = { project: '', resp: '', quad: '', prio: '', status: '', time: '' };
+    ui.todayFilters = { project: [], resp: [], quad: [], prio: [], status: [], time: [] };
   }
 
   function todayFiltersActive() {
     var filters = ui.todayFilters || {};
     for (var i = 0; i < TODAY_FILTER_KEYS.length; i += 1) {
-      if (filters[TODAY_FILTER_KEYS[i]]) return true;
+      if (filterSelected(filters, TODAY_FILTER_KEYS[i]).length) return true;
     }
     return false;
   }
@@ -1078,29 +1187,28 @@
   function todayEntryMatches(entry) {
     var t = entry.task;
     var f = ui.todayFilters || {};
-    if (f.project && (!entry.project || entry.project.id !== f.project)) return false;
-    if (f.resp && t.monkey !== f.resp) return false;
-    if (f.quad && quadrantOf(t) !== f.quad) return false;
-    if (f.prio && String(t.priority) !== String(f.prio)) return false;
-    if (f.status && t.status !== f.status) return false;
-    if (f.time) {
+    if (!filterIncludes(f, 'project', entry.project ? entry.project.id : '')) return false;
+    if (!filterIncludes(f, 'resp', t.monkey)) return false;
+    if (!filterIncludes(f, 'quad', quadrantOf(t))) return false;
+    if (!filterIncludes(f, 'prio', String(t.priority))) return false;
+    if (!filterIncludes(f, 'status', t.status)) return false;
+    var times = filterSelected(f, 'time');
+    if (times.length) {
       var mins = Number(entry.item.minutes) || 0;
-      if (f.time === 'has' && mins <= 0) return false;
-      if (f.time === 'none' && mins > 0) return false;
-      if (f.time === 'gte30' && mins < 30) return false;
-      if (f.time === 'gte60' && mins < 60) return false;
+      var timeMatched = times.some(function (value) {
+        if (value === 'has') return mins > 0;
+        if (value === 'none') return mins <= 0;
+        if (value === 'gte30') return mins >= 30;
+        if (value === 'gte60') return mins >= 60;
+        return false;
+      });
+      if (!timeMatched) return false;
     }
     return true;
   }
 
   function todayFilterSelect(key, label, options) {
-    var current = (ui.todayFilters || {})[key] || '';
-    return '<select class="select-compact today-filter" data-today-filter="' + key + '" aria-label="筛选' + label + '">' +
-      '<option value="">全部</option>' +
-      (options || []).map(function (opt) {
-        return '<option value="' + esc(opt.value) + '"' + (String(opt.value) === String(current) ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
-      }).join('') +
-    '</select>';
+    return filterControl('today', key, label, options, ui.todayFilters);
   }
 
   function setTodaySort(key) {
@@ -1131,36 +1239,40 @@
   }
 
   function clearProjectFilters() {
-    ui.projectDdl = 'all';
-    ui.projectFilters = { resp: '', quad: '', prio: '', status: '' };
+    ui.projectFilters = { resp: [], quad: [], prio: [], status: [], ddl: [] };
   }
 
   function projectFiltersActive() {
-    if (ui.projectDdl && ui.projectDdl !== 'all') return true;
     var filters = ui.projectFilters || {};
     for (var i = 0; i < PROJECT_FILTER_KEYS.length; i += 1) {
-      if (filters[PROJECT_FILTER_KEYS[i]]) return true;
+      if (filterSelected(filters, PROJECT_FILTER_KEYS[i]).length) return true;
     }
     return false;
   }
 
   function projectTaskMatchesFilter(task) {
     var f = ui.projectFilters || {};
-    if (f.resp && task.monkey !== f.resp) return false;
-    if (f.quad && quadrantOf(task) !== f.quad) return false;
-    if (f.prio && String(task.priority) !== String(f.prio)) return false;
-    if (f.status && task.status !== f.status) return false;
+    if (!filterIncludes(f, 'resp', task.monkey)) return false;
+    if (!filterIncludes(f, 'quad', quadrantOf(task))) return false;
+    if (!filterIncludes(f, 'prio', String(task.priority))) return false;
+    if (!filterIncludes(f, 'status', task.status)) return false;
+    var ddls = filterSelected(f, 'ddl');
+    if (ddls.length) {
+      var due = dueInfo(task);
+      if (!due) return false;
+      var ddlMatched = ddls.some(function (value) {
+        if (value === 'overdue') return due.state === 'overdue';
+        if (value === 'today') return due.state === 'today';
+        if (value === 'soon') return due.state === 'today' || due.state === 'soon';
+        return false;
+      });
+      if (!ddlMatched) return false;
+    }
     return true;
   }
 
-  function projectFilterSelect(key, label, options) {
-    var current = (ui.projectFilters || {})[key] || '';
-    return '<select class="select-compact project-filter" data-project-filter="' + key + '" aria-label="筛选' + label + '">' +
-      '<option value="">全部</option>' +
-      (options || []).map(function (opt) {
-        return '<option value="' + esc(opt.value) + '"' + (String(opt.value) === String(current) ? ' selected' : '') + '>' + esc(opt.label) + '</option>';
-      }).join('') +
-    '</select>';
+  function projectFilterSelect(key, label, options, allLabel) {
+    return filterControl('project', key, label, options, ui.projectFilters, allLabel);
   }
 
   function clearProjectOrder() {
@@ -1383,10 +1495,12 @@
     entries.forEach(function (entry) {
       if (entry.project) projectMap[entry.project.id] = entry.project;
     });
-    if (ui.todayFilters.project && !projectMap[ui.todayFilters.project]) {
-      var selectedProject = Store.project(ui.todayFilters.project);
-      if (selectedProject) projectMap[selectedProject.id] = selectedProject;
-    }
+    filterSelected(ui.todayFilters, 'project').forEach(function (pid) {
+      if (!projectMap[pid]) {
+        var selectedProject = Store.project(pid);
+        if (selectedProject) projectMap[selectedProject.id] = selectedProject;
+      }
+    });
     var projectFilterOptions = Object.keys(projectMap).map(function (pid) {
       var project = projectMap[pid];
       return { value: pid, label: project.short || project.title };
@@ -1552,16 +1666,7 @@
    * 页面：项目 / 工作池
    * ------------------------------------------------------------------ */
   function projectTasks(projectId) {
-    var tasks = Store.tasksOfProject(projectId).filter(function (t) {
-      if (ui.projectDdl === 'all') return true;
-      var due = dueInfo(t);
-      if (!due) return false;
-      if (ui.projectDdl === 'overdue') return due.state === 'overdue';
-      if (ui.projectDdl === 'today') return due.state === 'today';
-      if (ui.projectDdl === 'soon') return due.state === 'today' || due.state === 'soon';
-      return true;
-    });
-    tasks = tasks.filter(projectTaskMatchesFilter);
+    var tasks = Store.tasksOfProject(projectId).filter(projectTaskMatchesFilter);
     return sortProjectTasks(tasks);
   }
 
@@ -1610,7 +1715,12 @@
       })),
       status: projectFilterSelect('status', '状态', STATUS_ORDER.map(function (key) {
         return { value: key, label: STATUS[key].label };
-      }))
+      })),
+      ddl: projectFilterSelect('ddl', 'DDL', [
+        { value: 'overdue', label: '逾期' },
+        { value: 'today', label: '今天截止' },
+        { value: 'soon', label: '3 天内' }
+      ], '全部 DDL')
     };
     var clearProjectFilterHtml = hasProjectFilters
       ? '<button type="button" class="filter-clear" data-action="clear-project-filters">清除筛选</button>'
@@ -1687,12 +1797,7 @@
                 return '<option value="' + opt.value + '"' + (ui.projectSort === opt.value ? ' selected' : '') + '>' + opt.label + '</option>';
               }).join('') +
             '</select>' +
-            '<select id="project-ddl" class="select-compact" aria-label="DDL 筛选">' +
-              '<option value="all"' + (ui.projectDdl === 'all' ? ' selected' : '') + '>全部 DDL</option>' +
-              '<option value="overdue"' + (ui.projectDdl === 'overdue' ? ' selected' : '') + '>逾期</option>' +
-              '<option value="today"' + (ui.projectDdl === 'today' ? ' selected' : '') + '>今天截止</option>' +
-              '<option value="soon"' + (ui.projectDdl === 'soon' ? ' selected' : '') + '>3 天内</option>' +
-            '</select>' +
+            '<span class="toolbar-filter">' + projectFilterHtml.ddl + '</span>' +
             '<span class="muted">' + (hasProjectFilters
               ? '筛选后 ' + tasks.length + ' / 共 ' + allTasks.length + ' 条行动项'
               : '共 ' + allTasks.length + ' 条行动项') + '</span>' +
@@ -2383,7 +2488,7 @@
       '</div>' +
 
       '<div class="card"><h2 style="margin-top:0">快速开始</h2><ol class="guide-list">' +
-        '<li><b>收集：</b>按 <code>N</code>、点侧边栏「收集一条」或右下角悬浮按钮，把临时想到的事丢进工作收集箱，不用马上决定归属。</li>' +
+        '<li><b>收集：</b>按 <code>N</code>、点侧边栏「收集一条」或右下角悬浮按钮，把临时想到的事丢进工作收集箱，不用马上决定归属；收集时如果已经心中有数，可以直接选「加入今日」或「工作池」，按需展开「补充详细信息」填写状态、计划完成日期和进展（可选，不填也能创建）。</li>' +
         '<li><b>澄清：</b>固定时间处理收集箱——2 分钟能做完就直接做；否则「澄清为任务」（选项目、四象限、优先级、责任，可同时加入今日工作台）或「转为项目」。</li>' +
         '<li><b>默认属性：</b>收集与新建任务默认「不重要 · 不紧急」、优先级「低」；快速录入栏仍沿用上一条属性，回车连续录入。</li>' +
         '<li><b>拆解：</b>在项目页点「+ 行动项」或使用快速录入栏，把项目拆成下一步行动；简单任务放「独立任务」空项目。</li>' +
@@ -2452,8 +2557,8 @@
 
       '<div class="card light"><h3>DDL 提醒与排序</h3>' +
         '<p>今日页顶部会汇总<b>逾期 / 今天截止 / 3 天内</b>的任务；点任务直接看详情，点「查看全部」打开全局 DDL 一览。每条提醒可直接一键加入今日。</p>' +
-        '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。修改任务属性时不会立即重排当前列表，点击表头、切换日期或重新进入页面后恢复排序。表头下方还可按项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时筛选，工作项列头顶可点「清除筛选」。</p>' +
-        '<p>项目页行动项清单也支持表头排序（行动项 / 责任 / 四象限 / 优先级 / 状态）和表头筛选（责任 / 四象限 / 优先级 / 状态），并保留 DDL 排序与「逾期 / 今天截止 / 3 天内」筛选；修改属性时保持当前行顺序。</p>' +
+        '<p>今日工作台默认按<b>优先级</b>排序（高 → 中 → 低，已完成置底）；点击表头「工作项 / 项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时」可切换排序，再点一次切换升序 / 降序。顶部排序下拉可选择「DDL 最早」「状态优先」等。修改任务属性时不会立即重排当前列表，点击表头、切换日期或重新进入页面后恢复排序。表头下方还可按项目 / 责任 / 四象限 / 优先级 / 状态 / 当日耗时筛选，筛选框支持多选（同列任意一项命中即显示，不同列叠加为「且」）；工作项列头顶可点「清除筛选」。</p>' +
+        '<p>项目页行动项清单也支持表头排序（行动项 / 责任 / 四象限 / 优先级 / 状态）和表头筛选（责任 / 四象限 / 优先级 / 状态，均支持多选），并保留 DDL 排序与「逾期 / 今天截止 / 3 天内」筛选（可多选）；修改属性时保持当前行顺序。</p>' +
         '<p>任务行和普通项目卡片会默认显示截止时间；没设置时显示「未设截止」。「独立任务」「周期性任务」两张特殊卡片不显示截止。</p>' +
       '</div>' +
 
@@ -3434,9 +3539,25 @@
             '<button type="button" class="chip-btn resp-' + RESP_INFO[captureAttrs.monkey].cls + '" data-capture-chip="resp" data-tip="切换责任标记">责任 ' + RESP_INFO[captureAttrs.monkey].short + '</button>' +
             '<button type="button" class="chip-btn rec-' + (captureAttrs.recurrence || 'none') + '" data-capture-chip="recurrence" data-tip="切换重复规则，仅对任务生效">重复 ' + ((captureAttrs.recurrence && captureAttrs.recurrence !== 'none') ? RECURRENCE_INFO[captureAttrs.recurrence].label : '不重复') + '</button>' +
           '</div></div>' +
-        '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle">+ 补充备注</button>' +
-        '<div class="field" id="qc-notes-wrap" style="display:none;margin-top:10px">' +
-          '<textarea class="textarea" name="notes" placeholder="补充上下文，澄清时参考" style="min-height:90px"></textarea></div>' +
+        // 详细信息默认折叠：选「收集箱」时只有备注；选「加入今日 / 工作池」说明已有基础判断，
+        // 额外提供状态与计划完成日期，均为可选，不要求立即填写。
+        '<div class="qc-extra-toggle">' +
+          '<button type="button" class="btn btn-sm btn-ghost" data-capture-notes="toggle" id="qc-notes-toggle">+ 补充备注</button>' +
+          '<span class="hintline" id="qc-extra-hint"></span></div>' +
+        '<div id="qc-notes-wrap" style="display:none;margin-top:10px">' +
+          '<div class="field-row" id="qc-task-extra" style="display:none">' +
+            '<div class="field"><label class="lbl" for="qc-status">状态</label>' +
+              '<select class="select" id="qc-status" name="status">' +
+                STATUS_ORDER.filter(function (s) { return s !== 'closed'; }).map(function (s) {
+                  return '<option value="' + s + '"' + (s === 'todo' ? ' selected' : '') + '>' + STATUS[s].label + '</option>';
+                }).join('') +
+              '</select></div>' +
+            '<div class="field"><label class="lbl" for="qc-end">计划完成日期</label>' +
+              '<input class="input" id="qc-end" type="date" name="plannedEnd"></div>' +
+          '</div>' +
+          '<div class="field"><label class="lbl" for="qc-notes" id="qc-notes-label" style="display:none">进展 & 下一步</label>' +
+            '<textarea class="textarea" id="qc-notes" name="notes" placeholder="补充上下文，澄清时参考" style="min-height:90px"></textarea></div>' +
+        '</div>' +
       '</div>' +
       '<div class="modal-foot"><span class="muted" id="qc-count">回车创建，Esc 完成</span><span class="spacer"></span>' +
         '<button type="button" class="btn btn-ghost" data-action="close-modal">完成</button>' +
@@ -3450,19 +3571,42 @@
         var projectSelect = $('#qc-project', root);
         var countEl = $('#qc-count', root);
         var notesWrap = $('#qc-notes-wrap', root);
+        var notesToggle = $('#qc-notes-toggle', root);
+        var extraHint = $('#qc-extra-hint', root);
+        var taskExtra = $('#qc-task-extra', root);
+        var notesLabel = $('#qc-notes-label', root);
+        var notesInput = $('#qc-notes', root);
+        var statusSelect = $('#qc-status', root);
+        var endInput = $('#qc-end', root);
 
         function currentDest() {
           return (form.querySelector('input[name="dest"]:checked') || {}).value || 'inbox';
         }
         function syncDest() {
           var d = currentDest();
-          $('#qc-project-wrap', root).style.display = d === 'inbox' ? 'none' : 'block';
+          var isTask = d !== 'inbox';
+          $('#qc-project-wrap', root).style.display = isTask ? 'block' : 'none';
           $('#qc-dest-hint', root).textContent = d === 'inbox'
             ? '先暂存，稍后在工作收集箱里统一澄清'
             : d === 'today'
               ? '直接创建任务并加入今日，记为「当天插入」'
               : '创建任务放进工作池，之后可以安排到某一天';
           $('#qc-submit', root).textContent = d === 'inbox' ? '收集（回车）' : '创建（回车）';
+          // 详细信息入口随目的地变化：入箱只有备注；建任务时可补状态 / 截止日期
+          notesToggle.textContent = isTask ? '+ 补充详细信息' : '+ 补充备注';
+          extraHint.textContent = isTask ? '可选 · 已经有判断时再填状态、截止日期或进展，只对本条生效' : '';
+          taskExtra.style.display = isTask ? '' : 'none';
+          notesLabel.style.display = isTask ? '' : 'none';
+          notesInput.placeholder = isTask ? '进展、下一步、相关链接或背景…' : '补充上下文，澄清时参考';
+          if (!isTask) {
+            // 切回收集箱时丢弃只对任务有意义的字段，避免沿用到之后创建的任务
+            statusSelect.value = 'todo';
+            endInput.value = '';
+          }
+        }
+        function resetTaskExtra() {
+          statusSelect.value = 'todo';
+          endInput.value = '';
         }
 
         function paintChips() {
@@ -3492,8 +3636,12 @@
           }
           var toggle = e.target.closest('[data-capture-notes="toggle"]');
           if (toggle) {
-            notesWrap.style.display = notesWrap.style.display === 'none' ? 'block' : 'none';
-            if (notesWrap.style.display === 'block') notesWrap.querySelector('textarea').focus();
+            var show = notesWrap.style.display === 'none';
+            notesWrap.style.display = show ? 'block' : 'none';
+            if (show) {
+              var first = currentDest() === 'inbox' ? notesInput : statusSelect;
+              first.focus();
+            }
           }
         });
         projectSelect.addEventListener('change', function () {
@@ -3514,14 +3662,19 @@
             created += 1;
             countEl.textContent = '已收集 ' + created + ' 条 · 继续录入';
           } else {
-            createQuickTask({
+            var detailStatus = statusSelect.value;
+            var task = createQuickTask({
               title: val, projectId: projectSelect.value, notes: notes, addToday: d === 'today',
+              plannedEnd: endInput.value || '',
               importance: captureAttrs.importance, urgency: captureAttrs.urgency,
               priority: captureAttrs.priority, monkey: captureAttrs.monkey,
               recurrence: captureAttrs.recurrence
             });
+            if (detailStatus && detailStatus !== 'todo') { setStatus(task, detailStatus); Store.save(); }
             created += 1;
             countEl.textContent = '已创建 ' + created + ' 条 · 继续录入';
+            // 状态 / 截止日期只对本条生效，备注同样清空；默认属性 chips 继续沿用
+            resetTaskExtra();
           }
           title.value = '';
           if (notesEl) notesEl.value = '';
@@ -5155,6 +5308,7 @@
       return;
     }
     var action = el.getAttribute('data-action');
+    if (action !== 'open-filter-menu' && !e.target.closest('.filter-menu')) closeFilterMenu();
     var id = el.getAttribute('data-id');
     var date = el.getAttribute('data-date');
 
@@ -5323,10 +5477,36 @@
       case 'dismiss-hint': ui.hintClosed = true; render(); break;
       case 'sort-today': setTodaySort(el.getAttribute('data-sort')); render(); break;
       case 'sort-ddl': clearTodayOrder(); ui.todaySort = 'ddl'; ui.todayDir = 'asc'; render(); break;
-      case 'clear-today-filters': clearTodayFilters(); render(); break;
+      case 'open-filter-menu': {
+        var openMenu = $('.filter-menu[data-popover]');
+        var menuKind = el.getAttribute('data-filter-kind');
+        var menuKey = el.getAttribute('data-filter-key');
+        if (openMenu && openMenu.getAttribute('data-filter-kind') === menuKind && openMenu.getAttribute('data-filter-key') === menuKey) {
+          closeFilterMenu();
+        } else {
+          openFilterMenu(menuKind, menuKey, el);
+        }
+        break;
+      }
+      case 'clear-filter-key': {
+        var clearKind = el.getAttribute('data-filter-kind');
+        var clearKey = el.getAttribute('data-filter-key');
+        if (clearKind === 'today') {
+          if (!ui.todayFilters) clearTodayFilters();
+          ui.todayFilters[clearKey] = [];
+        } else {
+          if (!ui.projectFilters) clearProjectFilters();
+          ui.projectFilters[clearKey] = [];
+        }
+        var clearMenu = el.closest('.filter-menu');
+        if (clearMenu) $$('input[data-filter-option]', clearMenu).forEach(function (input) { input.checked = false; });
+        render();
+        break;
+      }
+      case 'clear-today-filters': closeFilterMenu(); clearTodayFilters(); render(); break;
       case 'sort-project': setProjectSort(el.getAttribute('data-sort')); render(); break;
-      case 'clear-project-filters': clearProjectFilters(); render(); break;
-      case 'reset-ddl-filter': clearProjectFilters(); render(); break;
+      case 'clear-project-filters': closeFilterMenu(); clearProjectFilters(); render(); break;
+      case 'reset-ddl-filter': closeFilterMenu(); clearProjectFilters(); render(); break;
       case 'open-ddl-list': openDdlList(); break;
       case 'reset-demo': confirmReset(); break;
       case 'reset-empty-data': doReset('empty'); break;
@@ -5452,9 +5632,21 @@
       if (p) { p.status = el.value; Store.save(); toast('项目状态已更新'); render(); }
       return;
     }
-    if (el.matches('[data-today-filter]')) {
-      if (!ui.todayFilters) clearTodayFilters();
-      ui.todayFilters[el.getAttribute('data-today-filter')] = el.value;
+    if (el.matches('[data-filter-option]')) {
+      var filterKind = el.getAttribute('data-filter-kind');
+      var filterKey = el.getAttribute('data-filter-key');
+      var filterValue = el.value;
+      if (filterKind === 'today') {
+        if (!ui.todayFilters) clearTodayFilters();
+      } else if (!ui.projectFilters) {
+        clearProjectFilters();
+      }
+      var activeFilters = filterKind === 'today' ? ui.todayFilters : ui.projectFilters;
+      var activeValues = filterSelected(activeFilters, filterKey).slice();
+      var activeIndex = activeValues.indexOf(filterValue);
+      if (el.checked && activeIndex === -1) activeValues.push(filterValue);
+      else if (!el.checked && activeIndex !== -1) activeValues.splice(activeIndex, 1);
+      activeFilters[filterKey] = activeValues;
       render();
       return;
     }
@@ -5467,12 +5659,6 @@
       render();
       return;
     }
-    if (el.matches('[data-project-filter]')) {
-      if (!ui.projectFilters) clearProjectFilters();
-      ui.projectFilters[el.getAttribute('data-project-filter')] = el.value;
-      render();
-      return;
-    }
     if (el.id === 'project-sort') {
       clearProjectOrder();
       if (PROJECT_SORT_DEFAULT_DIR[el.value]) {
@@ -5482,7 +5668,6 @@
       render();
       return;
     }
-    if (el.id === 'project-ddl') { ui.projectDdl = el.value; render(); return; }
     if (el.id === 'hide-assist') { ui.hideAssist = el.checked; render(); return; }
     if (el.id === 'select-all-tasks') {
       var tasks = Store.tasksOfProject(ui.projectId);
@@ -5692,6 +5877,11 @@
     document.addEventListener('focusin', onTipFocus);
     document.addEventListener('focusout', hideTip);
     window.addEventListener('scroll', hideTip, true);
+    window.addEventListener('scroll', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.filter-menu')) return;
+      closeFilterMenu();
+    }, true);
+    window.addEventListener('resize', closeFilterMenu);
     document.addEventListener('dragstart', onDragStart);
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('dragleave', onDragLeave);

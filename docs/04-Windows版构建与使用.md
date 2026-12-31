@@ -1,7 +1,7 @@
 # Windows 版构建与使用
 
 > 状态：Windows 适配代码与 GitHub Actions 构建流水线已就绪；需要在 Windows 环境实际构建、验收。
-> 最后更新：2026-12-26
+> 最后更新：2026-12-31
 > 当前应用版本以 `app/src/gtd_app/_version.py` 为准，不在文档里写死；版本约定见 [版本号管理](06-版本号管理.md)。
 
 ## 1. 选型
@@ -22,10 +22,10 @@ PyInstaller --onedir → 便携目录 → zip
 
 ## 1.1 下载
 
-- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.8 MB；2026-12-26 更新 asset）
+- Release：[v0.1.0-win-preview](https://github.com/Kamin-Wu/gtd-workbench/releases/tag/v0.1.0-win-preview)（pre-release，24.9 MB；2026-12-31 更新 asset）
 - 直链：<https://github.com/Kamin-Wu/gtd-workbench/releases/download/v0.1.0-win-preview/GTD-Workbench-win-x64-portable.zip>
-- SHA256：`2e91e304145b2b8f6c658ec92cb6ffd2d6801f38976a4acc58ff7be2c3f17a00`
-- 当前 asset 由 commit `9f622a2` 构建（run [51900189757](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51900189757)），应用版本 `0.4.1`；在上一版基础上增加页面内查找、删除与垃圾箱、版本号管理、工作项悬停与选中行颜色优化。上一版由 commit `a02a59f` 构建（run [51267020720](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51267020720)）。
+- SHA256：`7561de062726bf32efc1544d17ad0efe7c0ab7b0affaba299c88a9e7a0d20a17`
+- 当前 asset 由 commit `36ecc09` 构建（run [52932373771](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/52932373771)），应用版本 `0.6.0`；在上一版基础上增加快速收集「补充详细信息」、表头筛选与项目 DDL 筛选多选。上一版由 commit `9f622a2` 构建（run [51900189757](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/51900189757)）。
 
 ## 2. 交付形态
 
@@ -160,6 +160,18 @@ PyInstaller 不能从 macOS 交叉编译 Windows 包。
 - **无 Windows 构建环境时**：只能准备代码和 CI，无法在 macOS 上产出 exe。
 
 ## 9. 已知问题与排查记录
+
+### 2026-12-31 快速收集补充详细信息与筛选多选
+
+- 迭代内容：
+  - 快速收集弹窗选择「加入今日 / 工作池」时提供默认折叠的「补充详细信息」：状态、计划完成日期与「进展 & 下一步」备注均为可选，只对当前条目生效；选「收集箱」时仍只有备注
+  - 今日工作台与项目工作池表头筛选改为多选勾选面板（同列任一命中、跨列且），项目 DDL 筛选支持多选，清除筛选统一重置
+  - 版本号升至 0.6.0（含 0.5.0 表头多选迭代）
+- 构建：run [52932373771](https://github.com/Kamin-Wu/gtd-workbench/actions/runs/52932373771)（commit `36ecc09`）成功：版本号检查通过（0.6.0）、pytest 46 项通过、`--smoke-test` 通过（`Smoke test: OK port=57290 version=0.6.0`）
+- 新 asset：`GTD-Workbench-win-x64-portable.zip`，24,851,999 字节，SHA256 `7561de062726bf32efc1544d17ad0efe7c0ab7b0affaba299c88a9e7a0d20a17`；已替换旧 asset 并更新 release notes
+- 已核对包内 `web/assets/app.js`、`api.js`、`style.css`、`web/index.html` 与当前仓库一致（仅 CRLF 差异）；exe 版本资源 `FileVersion` / `ProductVersion` 为 `0.6.0`，`VERSION.txt` 记录 `0.6.0` / commit `36ecc09` / built `2026-12-31T08:35:57Z`
+- 说明：本地 workflow 文件新增的「Verify version」步骤（CI 启动时校验版本号并写入 job summary）因推送 token 缺少 `workflow` scope 尚未提交到远端，需用具备该权限的账号推送 `.github/workflows/build-windows.yml`；构建脚本本身已包含版本号校验，不影响产物
+- 仍需真机验收：快速收集「补充详细信息」的展开 / 填写 / 重置行为、多选筛选面板交互、原生窗口、DPI、WebView2 降级、SmartScreen、保存对话框、开机自启动真机行为
 
 ### 2026-12-26 页面内查找、垃圾箱、版本号与悬停颜色
 
